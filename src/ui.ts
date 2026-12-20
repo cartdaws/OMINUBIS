@@ -8,7 +8,7 @@ export function icon(name:Icon,size=18){
 }
 export const $=<T extends HTMLElement=HTMLElement>(s:string)=>document.querySelector<T>(s)!
 export const escape=(val:unknown)=>String(val).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;')
-export const btn=(action:string,label:string,i?:Icon,cls='')=>`<button data-do="${escape(action)}" class="${cls}">${i?icon(i):''}${escape(label)}</button>`
+export const btn=(action:string,label:string,i?:Icon,cls='')=>`<button type="button" data-do="${escape(action)}" class="${cls}">${i?icon(i):''}${escape(label)}</button>`
 export const ib=(action:string,label:string,i:Icon,cls='',size=19)=>`<button type="button" data-do="${escape(action)}" class="ib ${cls}" title="${label}" aria-label="${label}">${icon(i,size)}</button>`
 export const eventIcons:Record<EventKind,Icon>={birth:'Baby',death:'Skull',society:'Users',build:'Hammer',divine:'Sparkles',discovery:'FlaskConical',love:'Heart',nature:'Sprout'}
 export const date=(d:number)=>`Year ${1+Math.floor(d/120)} · Day ${1+d%120}`

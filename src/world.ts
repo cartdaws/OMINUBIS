@@ -21,6 +21,8 @@ function noise(seed:number) {
 export function generate(w:World) {
   const {size:n,mountains,forest,water,seed,population}=w.config
   const c=n/2, rand=()=>random(w), field=noise(w.rng)
+  // Compensate for the continuous ocean rim on low-water maps. The target
+  // remains approximate because elevation and freshwater channels clip land.
   const radius=n*Math.sqrt((1-clamp(water,.06,.95))/Math.PI)*(1+9.7/n*clamp((.4-water)/.25)**2)
   const phase=rand()*6.28
   const side=seed==='Elysium'||rand()<.5 ? 1 : -1
@@ -46,7 +48,7 @@ export function generate(w:World) {
     const channel=radius*.47 + Math.sin(v*.29+phase)*2.2 + Math.cos(v*.56)*.72 - Math.max(0,v-7)*.45
     const d=Math.abs(u-channel) + field(x,z,2)*.25
     const width=clamp(.9 + v*.03 + field(x,z,7)*.3,.78,2)
-    const river=v>-radius*.56 && d<width && coast>=0 
+    const river=v>-radius*.56 && d<width && coast>=0
     if(river)h=0
     else if(h>0&&v>-radius*.56) h=Math.min(h,Math.max(1,Math.round(1+(d-width)*1.25)))
     if(h<=0&&!river)h=-Math.floor(-coast*.65)

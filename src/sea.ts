@@ -1,0 +1,93 @@
+import * as T from 'three'
+import type { World } from './model'
+
+// A sub-tile distance field gives foam that wraps sandbars and follows coast edits.
+// A pair of chamfer passes is linear in the map area, irrespective of shoreline length.
+function shore(w:World) {
+  const n=(w.config.size+40)*4
+  const d=new Uint8Array(n*n).fill(255)
+  for(const t of w.tiles){
+    if(t.h<1)continue
+    for(let j=0;j<4;j++)for(let i=0;i<4;i++)d[((t.z+20)*4+j)*n+(t.x+20)*4+i]=0
+  }
+  for(let i=n+1;i<n*n-n-1;i++)d[i]=Math.min(d[i],d[i-1]+3,d[i-n]+3,d[i-n-1]+4,d[i-n+1]+4)
+  for(let i=n*n-n-2;i>n;i--)d[i]=Math.min(d[i],d[i+1]+3,d[i+n]+3,d[i+n+1]+4,d[i+n-1]+4)
+  const tex=new T.DataTexture(d,n,n,T.RedFormat)
+  tex.minFilter=tex.magFilter=T.LinearFilter
+  tex.needsUpdate=true
+  return tex
+}
+
+const vertexShader=`
+varying vec2 world;
+void main(){
+  vec4 q=modelMatrix*vec4(position,1.);
+  world=q.xz;
+  gl_Position=projectionMatrix*viewMatrix*q;
+}
+`
+const fragmentShader=`
+varying vec2 world;
+uniform sampler2D shore;
+uniform float span;
+uniform float time;
+uniform float sun;
+uniform vec2 dir;
+float random(vec2 p){
+    vec3 p3=fract(vec3(p.xyx)*.1031);
+    p3+=dot(p3,p3.yzx+33.33);
+    return fract((p3.x+p3.y)*p3.z);
+}
+float noise(vec2 p){
+    vec2 i=floor(p);
+    vec2 f=fract(p);f=f*f*(3.-2.*f);
+    return mix(mix(random(i),random(i+vec2(1.,0.)),f.x),mix(random(i+vec2(0.,1.)),random(i+1.),f.x),f.y);
+}
+void main(){
+    vec2 p=floor(world*11.)/11.;
+    float d=texture2D(shore,(p+20.5)/span).r*21.25;
+    vec2 uv=vec2(dot(world,vec2(dir.y,-dir.x)),dot(world,dir));
+    float m=noise(p*.61) + .32*noise(p*2.7);
+    float depth=d+.8*(m-.5)+2.4*noise(p*.21)*smoothstep(1.,8.,d);
+    vec3 sand=vec3(.59,.95,.81);
+    vec3 shallow=vec3(.075,.76,.78);
+    vec3 blue=vec3(.035,.48,.68);
+    vec3 deep=vec3(.028,.22,.43);
+    vec3 water=mix(sand,shallow,smoothstep(.15,1.85,depth));
+    water=mix(water,blue,smoothstep(1.5,6.,depth));
+    water=mix(water,deep,smoothstep(4.,16.,depth));
+    water+=vec3(.017,.066,.065)*(m+noise(p*.142)-1.2);
+    float foam=d+.12*sin(3.0*m+time*1.52)+.13*sin(dot(p,vec2(.7,1.2))+time);
+    float crest=1.-smoothstep(.16,.29,foam);
+    crest+=.42*(1.-smoothstep(.045,.11,abs(foam-.81)))*step(.49,m);
+    vec2 q=vec2(uv.x*1.22-.11*time,uv.y*4.7+sin(.22*uv.x+time)*.38+.32*time);
+    float ripple=noise(q);
+    float light=smoothstep(.71,.86,ripple)*(.09+.17*m);
+    light+=.7*smoothstep(.926,.987,ripple);
+    water=mix(water,vec3(.91,1.,.98),clamp(crest+light,0.,1.));
+    gl_FragColor=vec4(water*sun,1.);
+}
+`
+export class Sea {
+  private uniforms={shore:{value:null as T.DataTexture|null},span:{value:0},time:{value:0},dir:{value:new T.Vector2()},sun:{value:1}}
+  mesh=new T.Mesh(new T.PlaneGeometry(950,950).rotateX(-Math.PI/2),new T.ShaderMaterial({uniforms:this.uniforms,vertexShader,fragmentShader}))
+  private map?:World
+  private mask?:Uint8Array
+  private revision=-1
+  update(w:World,time:number,angle:number,sun:number){
+    const u=this.uniforms
+    if(this.map!==w||this.revision!==w.terrainVersion){
+      if(this.map!==w||!this.mask||w.tiles.some((t,i)=>Number(t.h>0)!==this.mask![i])){
+        u.shore.value?.dispose()
+        u.shore.value=shore(w)
+        u.span.value=w.config.size+40
+        this.mask=Uint8Array.from(w.tiles,t=>Number(t.h>0))
+      }
+      this.map=w
+      this.revision=w.terrainVersion
+    }
+    u.dir.value.set(Math.sin(angle),Math.cos(angle))
+    u.time.value=time
+    u.sun.value=sun
+  }
+}
