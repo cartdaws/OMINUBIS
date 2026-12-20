@@ -1,326 +1,636 @@
 import '@fontsource/cinzel/latin-600.css'
 import '@fontsource-variable/inter/index.css'
 import './style.css'
-import {defaults,tile,type Config,type Point,type Selection,type World} from './model'
-import {createWorld,advance} from './sim'
-import {Scene} from './scene'
-import {Sound} from './sound'
-import {hud} from './hud'
-import {$,btn,ib,icon,escape as e,title,num,date,food,faith,type Icon} from './ui'
+import { defaults, tile, type Config, type Point, type Selection, type World } from './model'
+import { createWorld, advance } from './sim'
+import { Scene } from './scene'
+import { Sound } from './sound'
+import { hud } from './hud'
+import { $, btn, ib, icon, escape as e, title, num, date, food, faith, type Icon } from './ui'
 import * as panels from './panels'
-import {save,load,list,remove} from './storage'
-import {plan,forecast,enact,type Plan} from './divine'
-import type {SkipProgress} from './worker'
+import { save, load, list, remove } from './storage'
+import { plan, forecast, enact, type Plan } from './divine'
+import type { SkipProgress } from './worker'
 
-let w=createWorld(defaults),speed=1,lastSpeed=1,elapsed=0
-let selection:Selection={},following=false,page='',modal=false,collapsed=innerWidth<1000
-let metric:'population'|'food'|'faith'='population',query=''
-let checkpoints:World[]=[],pending:Plan|undefined,worker:Worker|undefined,prevEvent:object|undefined
-let hideLabels=false
-const sound=new Sound()
-const panel=$('#panel'),backdrop=$('#backdrop')
-$('#hud').innerHTML=hud()
-const input=$<HTMLInputElement>('#words')
-const scene=init()
-function init(){
- try{return new Scene($<HTMLCanvasElement>('#scene'),pick)}
- catch(error){
-  $('#loading p').textContent='This world needs WebGL 2. Enable hardware acceleration or open it in a compatible browser.'
-  throw error
- }
+let w = createWorld(defaults),
+  speed = 1,
+  lastSpeed = 1,
+  elapsed = 0
+let selection: Selection = {},
+  following = false,
+  page = '',
+  modal = false,
+  collapsed = innerWidth < 1000
+let metric: 'population' | 'food' | 'faith' = 'population',
+  query = ''
+let checkpoints: World[] = [],
+  pending: Plan | undefined,
+  worker: Worker | undefined,
+  prevEvent: object | undefined
+let hideLabels = false
+const sound = new Sound()
+const panel = $('#panel'),
+  backdrop = $('#backdrop')
+$('#hud').innerHTML = hud()
+const input = $<HTMLInputElement>('#words')
+const scene = init()
+function init() {
+  try {
+    return new Scene($<HTMLCanvasElement>('#scene'), pick)
+  } catch (error) {
+    $('#loading p').textContent =
+      'This world needs WebGL 2. Enable hardware acceleration or open it in a compatible browser.'
+    throw error
+  }
 }
-function position():Point|undefined{
- return w.people.find(p=>p.id===selection.person)??w.buildings.find(b=>b.id===selection.building)??w.villages.find(v=>v.id===selection.village)??selection.point
+function position(): Point | undefined {
+  return (
+    w.people.find((p) => p.id === selection.person) ??
+    w.buildings.find((b) => b.id === selection.building) ??
+    w.villages.find((v) => v.id === selection.village) ??
+    selection.point
+  )
 }
-function pick(s:Selection){
- if(modal)return
- following=false
- selection=s
- if(!Object.keys(s).length){close();return}
- show('inspect')
+function pick(s: Selection) {
+  if (modal) return
+  following = false
+  selection = s
+  if (!Object.keys(s).length) {
+    close()
+    return
+  }
+  show('inspect')
 }
-let timer=0
-function toast(message:string){
- const el=$('#toast')
- el.textContent=message
- el.hidden=false
- clearTimeout(timer)
- timer=window.setTimeout(()=>el.hidden=true,3200)
+let timer = 0
+function toast(message: string) {
+  const el = $('#toast')
+  el.textContent = message
+  el.hidden = false
+  clearTimeout(timer)
+  timer = window.setTimeout(() => (el.hidden = true), 3200)
 }
-function mark(){
- checkpoints.unshift(structuredClone(w))
- checkpoints.length=Math.min(checkpoints.length,w.config.size>64||w.people.length>500?5:10)
+function mark() {
+  checkpoints.unshift(structuredClone(w))
+  checkpoints.length = Math.min(checkpoints.length, w.config.size > 64 || w.people.length > 500 ? 5 : 10)
 }
-function replace(next:World,reset=true){
- close()
- selection={}
- following=false
- w=next
- elapsed=0
- if(reset){checkpoints=[];mark();scene.overlay='none'}
- prevEvent=undefined
- $('#labels').innerHTML=w.villages.map((v,i)=>`<button class="pin" data-do="village:${v.id}" id="pin${i}">${icon('House',14)}${e(v.name)}<span></span></button>`).join('')+'<div id="target"></div>'
- refresh()
+function replace(next: World, reset = true) {
+  input.value = ''
+  close()
+  selection = {}
+  following = false
+  w = next
+  elapsed = 0
+  if (reset) {
+    checkpoints = []
+    mark()
+    scene.overlay = 'none'
+  }
+  prevEvent = undefined
+  $('#labels').innerHTML =
+    w.villages
+      .map(
+        (v, i) =>
+          `<button class="pin" data-do="village:${v.id}" id="pin${i}">${icon('House', 14)}${e(v.name)}<span></span></button>`
+      )
+      .join('') + '<div id="target"></div>'
+  refresh()
 }
-function speedTo(s:number){speed=s;if(s)lastSpeed=s;elapsed=0;refresh()}
-function refresh(){
- $('#worldName').textContent=w.config.name
- const season=Math.floor(w.day%120/30)
- const sun=(['Sprout','Sun','Leaf','Snowflake'] as Icon[])[season]
- $('#date').innerHTML=`${icon(w.raining?'CloudRain':sun,23)}<span>${date(w.day)}<small>${['Spring','Summer','Autumn','Winter'][season]}${w.raining?' · Precipitation':''}</small></span>`
- $('#population').textContent=num(w.people.length)
- $('#food').textContent=num(food(w))
- $('#faith').textContent=(faith(w)>0?'+':'')+num(faith(w))
- document.querySelectorAll<HTMLButtonElement>('#speeds button').forEach(b=>b.classList.toggle('active',b.dataset.do===(!speed||modal?'pause':'speed:'+speed)))
- const ev=$('#events')
- if(prevEvent!==w.events[0]){
-  ev.innerHTML=panels.recent(w,collapsed)
-  ev.classList.toggle('collapsed',collapsed)
-  prevEvent=w.events[0]
- }
- const badge=$('#badge')
- badge.hidden=!!modal||speed===1&&scene.overlay==='none'
- badge.textContent=[speed===0?'Paused':speed===1?'':speed+'×',scene.overlay==='none'?'':scene.overlay+(scene.overlay==='moisture'?' · red to blue':' · red to green')].filter(Boolean).join('  ·  ')
- w.villages.forEach((v,i)=>{
-  const label=$('#pin'+i+' span')
-  if(label)label.textContent=num(w.people.filter(p=>p.village===v.id).length)
- })
- if(!modal&&['world','inspect'].includes(page)&&!panel.matches(':active')){
-  const before=panel.scrollTop
-  panel.innerHTML=page==='world'?panels.overview(w,metric):panels.inspect(w,selection,following)
-  panel.scrollTop=before
- }
+function speedTo(s: number) {
+  speed = s
+  if (s) lastSpeed = s
+  elapsed = 0
+  refresh()
 }
-function labels(){
- w.villages.forEach((v,i)=>{
-  const label=$('#pin'+i)
-  const pos=scene.project(v,1)
-  const y=pos.y-140*scene.level
-  label.hidden=hideLabels||!w.people.length||scene.level>1.72||y<65
-  label.style.transform=`translate(${Math.round(pos.x)}px,${Math.round(y)}px) translate(-50%,-100%)`
- })
- const t=$('#target'),p=position()
- t.hidden=!p||page==='inspect'||modal
- if(p&&!t.hidden){
-  const pos=scene.project(p,.7)
-  t.style.transform=`translate(${pos.x}px,${pos.y}px) translate(-50%,-100%)`
- }
+function refresh() {
+  $('#worldName').textContent = w.config.name
+  const season = Math.floor((w.day % 120) / 30)
+  const sun = (['Sprout', 'Sun', 'Leaf', 'Snowflake'] as Icon[])[season]
+  $('#date').innerHTML =
+    `${icon(w.raining ? 'CloudRain' : sun, 23)}<span>${date(w.day)}<small>${['Spring', 'Summer', 'Autumn', 'Winter'][season]}${w.raining ? ' · Precipitation' : ''}</small></span>`
+  $('#population').textContent = num(w.people.length)
+  $('#food').textContent = num(food(w))
+  $('#faith').textContent = (faith(w) > 0 ? '+' : '') + num(faith(w))
+  document
+    .querySelectorAll<HTMLButtonElement>('#speeds button')
+    .forEach((b) =>
+      b.classList.toggle('active', b.dataset.do === (!speed || modal ? 'pause' : 'speed:' + speed))
+    )
+  const ev = $('#events')
+  if (prevEvent !== w.events[0]) {
+    ev.innerHTML = panels.recent(w, collapsed)
+    ev.classList.toggle('collapsed', collapsed)
+    prevEvent = w.events[0]
+  }
+  const badge = $('#badge')
+  badge.hidden = !!modal || (speed === 1 && scene.overlay === 'none')
+  badge.textContent = [
+    speed === 0 ? 'Paused' : speed === 1 ? '' : speed + '×',
+    scene.overlay === 'none'
+      ? ''
+      : scene.overlay + (scene.overlay === 'moisture' ? ' · red to blue' : ' · red to green'),
+  ]
+    .filter(Boolean)
+    .join('  ·  ')
+  w.villages.forEach((v, i) => {
+    const label = $('#pin' + i + ' span')
+    if (label) label.textContent = num(w.people.filter((p) => p.village === v.id).length)
+  })
+  if (!modal && ['world', 'inspect'].includes(page) && !panel.matches(':active')) {
+    const before = panel.scrollTop
+    panel.innerHTML =
+      page === 'world' ? panels.overview(w, metric) : panels.inspect(w, selection, following)
+    panel.scrollTop = before
+  }
 }
-function close(){
- worker?.terminate();worker=undefined
- panel.hidden=backdrop.hidden=true
- page=''
- modal=false
- pending=undefined
- document.body.className=''
- document.querySelectorAll('#tools button').forEach(b=>b.classList.remove('selected'))
- refresh()
+function labels() {
+  w.villages.forEach((v, i) => {
+    const label = $('#pin' + i)
+    const pos = scene.project(v, 1)
+    const y = pos.y - Math.min(166, innerHeight * 0.17) * scene.level
+    label.hidden = hideLabels || !w.people.length || scene.level > 1.72 || y < 65
+    label.style.transform = `translate(${Math.round(pos.x)}px,${Math.round(y)}px) translate(-50%,-100%)`
+  })
+  const t = $('#target'),
+    p = position()
+  t.hidden = !p || page === 'inspect' || modal
+  if (p && !t.hidden) {
+    const pos = scene.project(p, 0.7)
+    t.style.transform = `translate(${pos.x}px,${pos.y}px) translate(-50%,-100%)`
+  }
 }
-function open(name:string,html:string,dialog=false){
- page=name;modal=dialog
- document.body.className=dialog?'dialog':'drawer'
- backdrop.hidden=!dialog
- panel.hidden=false
- panel.className=dialog?'modal glass':'glass'
- panel.innerHTML=html
- panel.scrollTop=0
- document.querySelectorAll<HTMLButtonElement>('#tools button').forEach(b=>b.classList.toggle('selected',b.dataset.do===name))
- refresh()
+function close(keepText = false) {
+  if (page === 'preview' && !keepText) input.value = ''
+  $('#hud').inert = $('#labels').inert = false
+  worker?.terminate()
+  worker = undefined
+  panel.hidden = backdrop.hidden = true
+  panel.replaceChildren()
+  page = ''
+  modal = false
+  pending = undefined
+  document.body.className = ''
+  document.querySelectorAll('#tools button').forEach((b) => b.classList.remove('selected'))
+  refresh()
 }
-function show(name:string){
- switch(name){
- case 'world':open(name,panels.overview(w,metric));break
- case 'inspect':open(name,panels.inspect(w,selection,following));break
- case 'people':case 'history':
-  query=''
-  open(name,(name==='people'?title('People','Users'):title('Chronicle','ScrollText'))+`<div class="search">${icon('Search')}<input id="search" placeholder="${name==='people'?'Name, job or personality':'Search events'}"></div><div id="results"></div>`)
-  results()
-  break
- case 'build':case 'powers':open(name,panels.powers(w,name==='build'));break
- case 'genetics': open(name,panels.genetics(w.people.find(p=>p.id===selection.person)),true);break
- case 'time':open(name,panels.time(w,checkpoints),true);break
- case 'new':open(name,panels.genesis({...defaults,...panels.fresh()}),true);origins();break
- case 'settings':open(name,title('Settings','Settings')+`
- <h3>Display</h3><div class="flex">${['auto','high','low'].map(q=>btn('quality:'+q,q==='low'?'Performance':q==='high'?'High':'Auto',undefined,'chip'+(q===scene.quality?' active':''))).join('')}</div>
- ${btn('cycle',scene.nightCycle?'Keep daylight':'Enable day and night','Moon','line')}
- ${btn('labels',hideLabels?'Show village names':'Hide village names','MapPin','line')}
- ${btn('audio',sound.enabled?'Mute audio':'Enable audio',sound.enabled?'Volume2':'VolumeX','line')}
+function open(name: string, html: string, dialog = false) {
+  page = name
+  modal = dialog
+  $('#hud').inert = $('#labels').inert = dialog
+  document.body.className = dialog ? 'dialog' : 'drawer'
+  backdrop.hidden = !dialog
+  panel.hidden = false
+  panel.className = dialog ? 'modal glass' : 'glass'
+  panel.innerHTML = html
+  panel.scrollTop = 0
+  document
+    .querySelectorAll<HTMLButtonElement>('#tools button')
+    .forEach((b) => b.classList.toggle('selected', b.dataset.do === name))
+  refresh()
+}
+function show(name: string) {
+  switch (name) {
+    case 'world':
+      open(name, panels.overview(w, metric))
+      break
+    case 'inspect':
+      open(name, panels.inspect(w, selection, following))
+      break
+    case 'people':
+    case 'history':
+      query = ''
+      open(
+        name,
+        (name === 'people' ? title('People', 'Users') : title('Chronicle', 'ScrollText')) +
+          `<div class="search">${icon('Search')}<input id="search" placeholder="${name === 'people' ? 'Name, job or personality' : 'Search events'}"></div><div id="results"></div>`
+      )
+      results()
+      break
+    case 'build':
+    case 'powers':
+      open(name, panels.powers(w, name === 'build'))
+      break
+    case 'genetics':
+      open(name, panels.genetics(w.people.find((p) => p.id === selection.person)), true)
+      break
+    case 'time':
+      open(name, panels.time(w, checkpoints), true)
+      break
+    case 'new':
+      open(name, panels.genesis({ ...defaults, ...panels.fresh() }), true)
+      origins()
+      break
+    case 'settings':
+      open(
+        name,
+        title('Settings', 'Settings') +
+          `
+ <h3>Display</h3><div class="flex">${['auto', 'high', 'low'].map((q) => btn('quality:' + q, q === 'low' ? 'Performance' : q === 'high' ? 'High' : 'Auto', undefined, 'chip' + (q === scene.quality ? ' active' : ''))).join('')}</div>
+ ${btn('cycle', scene.nightCycle ? 'Keep daylight' : 'Enable day and night', 'Moon', 'line')}
+ ${btn('labels', hideLabels ? 'Show village names' : 'Hide village names', 'MapPin', 'line')}
+ ${btn('audio', sound.enabled ? 'Mute audio' : 'Enable audio', sound.enabled ? 'Volume2' : 'VolumeX', 'line')}
  <h3>How to play</h3><p>Drag to move. Scroll or pinch to zoom. Right-drag or rotate with two fingers to orbit. Select land, a building or a person to inspect it.</p>
  <p>Space pauses time. Use 1, 2, 3 for speed, Q and E to orbit, / for commands and Esc to close. Tap the date to travel through time.</p>
  <p>Commands use a local vocabulary. Choose Powers for examples. Save branches from the world name menu.</p>
- ${btn('worlds','Worlds & saves','Save','line')}<small>OMINUBIS · Genesis 0.1</small>`,true);break
- case 'layers':open(name,title('Map layers','Layers')+`<p>Reveal the distribution of resources across land.</p>`+(['none','food','fertility','moisture'] as const).map((k,i)=>btn('layer:'+k,['Landscape','Wild food','Soil fertility','Soil moisture'][i],k===scene.overlay?'Check':'Layers','line')).join(''));break
- }
-}
-function results(){
- const el=$('#results')
- if(!el)return
- const top=panel.scrollTop
- el.innerHTML=page==='people'?panels.people(w,query):panels.events(w,query)
- panel.scrollTop=top
-}
-function origins(){
- const f=$<HTMLFormElement>('#genesis'),pop=Number(f.population.value)
- $('#origins').textContent=pop>500?'Crowding can exhaust food stores. A large world gives settlers more land.':pop===2?'Watch the first family grow. Add unrelated settlers for future generations.':pop===0?'Begin without people or structures. Use “Spawn two humans” to introduce life.':'Each person has a name, inherited traits and memories.'
- if(!pop)f.start.value='wild'
- f.start.disabled=!pop
- f.querySelectorAll<HTMLButtonElement>('.presets button').forEach(b=>b.classList.toggle('active',b.dataset.do==='preset:'+pop))
-}
-async function catalog(){
- open('worlds',title('Worlds & timelines','Globe')+'<p>Reading local saves…</p>',true)
- const saves=await list()
- if(page==='worlds')open('worlds',panels.worlds(saves,w),true)
-}
-function preview(s:string){
- input.value=s
- const p=plan(w,s,Object.keys(selection).length?selection:{point:scene.center})
- pending=p
- let content=title(p.title,'Sparkles')+`<blockquote>${e(s)}</blockquote><p>${e(p.description)}</p>`
- if(!p.error){
-  const {baseline,changed,days}=forecast(w,p)
-  content+=`<small class="accent">${e(p.systems.join(' · '))}</small><h3>Estimate after ${days} days</h3>`+panels.comparison(baseline,changed)+`<p>${e(p.risks)}</p><small>Two simulated futures from this moment. Further interventions can change the outcome.</small>`
- }
- open('preview',content+`<div class="actions">${btn('edit','Edit','Pencil','chip')}${btn('close','Cancel',undefined,'chip')}${p.error?btn('powers','Powers','Sparkles','gold'):btn('enact','Confirm','Check','gold')}</div>`,true)
-}
-function skip(days:number){
- open('skip',title('Passing time','Clock')+`<p id="progress">Simulating ${num(days)} days…</p>${btn('close','Cancel','X','chip')}`,true)
- worker=new Worker(new URL('./worker.ts',import.meta.url),{type:'module'})
- worker.onmessage=({data}:MessageEvent<SkipProgress>)=>{
-  if(data.w){mark();speed=0;replace(data.w,false);toast('Advanced '+num(days)+' days');return}
-  $('#progress').textContent=num(data.done)+' / '+num(days)+' days'
- }
- worker.onerror=()=>{close();toast('Time travel failed. Your world is unchanged.')}
- worker.postMessage({w,days})
-}
-async function act(action:string){
- const [a,id]=action.split(':')
- if(a==='cmd'){preview(action.slice(4));return}
- switch(a){
- case 'close':close();break
- case 'audio':
-  sound.toggle()
-  $('#settings [data-do=audio]').innerHTML=icon(sound.enabled?'Volume2':'VolumeX',19)
-  if(page==='settings')show(page)
-  break
- case 'quality':scene.quality=id as Scene['quality'];show('settings');break
- case 'cycle':scene.nightCycle=!scene.nightCycle;show('settings');break
- case 'labels':hideLabels=!hideLabels;show('settings');break
- case 'collapse':collapsed=!collapsed;prevEvent=undefined;refresh();break
- case 'pause':speedTo(speed?0:lastSpeed);break
- case 'speed':speedTo(+id);break
- case 'reset':following=false;selection={};close();scene.reset();break
- case 'zoom-in':case 'zoom-out':scene.zoom(a==='zoom-in'?1.5:1/1.5);break
- case 'layer':scene.overlay=id as Scene['overlay'];close();break
- case 'metric':metric=id as typeof metric;show('world');break
- case 'event':{
-  const ev=w.events[+id]
-  if(!ev)break
-  if(ev.person){void act('person:'+ev.person);break}
-  if(ev.point){scene.focus(ev.point,1.6);pick({point:ev.point})}
-  toast(ev.text)
-  break
- }
- case 'person':case 'village':case 'building':{
-  pick({[a]:+id})
-  const p=position()
-  if(p)scene.focus(p,a==='person'?6:a==='building'?4:1.7)
-  break
- }
- case 'focus':case 'follow':{
-  following=a==='follow'&&!following
-  const p=position();if(p)scene.focus(p,selection.person?8:4)
-  refresh()
-  break
- }
- case 'gene':preview('Set '+id+' to '+$<HTMLInputElement>('#'+id).value+(id==='lifespan'?' years':'')+(selection.person?' for this person':''));break
- case 'edit':case 'talk':close();if(a==='talk')input.value='Tell this person: ';input.focus();break
- case 'enact':if(pending&&!pending.error){
-   mark()
-   enact(w,pending)
-   input.value=''
-   toast(pending.title)
-   close()
-  }break
- case 'skip':skip(+id);break
- case 'rewind':{
-  const target=checkpoints[+id]
-  await save(w,w.config.name+' · Before rewind')
-  speed=0;replace(structuredClone(target));toast('History restored. Original timeline saved.');break
- }
- case 'worlds':await catalog();break
- case 'save':await save(w,$<HTMLInputElement>('#savename').value);await catalog();toast('Timeline saved locally');break
- case 'delete':open('delete',title('Delete this save?','Trash2')+'<p>This permanently removes the selected timeline from this device.</p><div class="actions">'+btn('worlds','Keep',undefined,'chip')+btn('remove:'+id,'Delete','Trash2','gold')+'</div>',true);break
- case 'remove':await remove(id);await catalog();break
- case 'load':{
-   const next=await load(id)
-   await save(w,w.config.name+' · Before load','previous')
-   speed=0;replace(next);toast('World restored · Paused')
-   break
+ ${btn('worlds', 'Worlds & saves', 'Save', 'line')}<small>OMINUBIS · Genesis 0.1</small>`,
+        true
+      )
+      break
+    case 'layers':
+      open(
+        name,
+        title('Map layers', 'Layers') +
+          `<p>Reveal the distribution of resources across land.</p>` +
+          (['none', 'food', 'fertility', 'moisture'] as const)
+            .map((k, i) =>
+              btn(
+                'layer:' + k,
+                ['Landscape', 'Wild food', 'Soil fertility', 'Soil moisture'][i],
+                k === scene.overlay ? 'Check' : 'Layers',
+                'line'
+              )
+            )
+            .join('')
+      )
+      break
   }
- case 'preset':{
-   const f=$<HTMLFormElement>('#genesis')
-   f.population.value=id;f.start.value=+id>2?'village':'wild';origins()
-   break
+}
+function results() {
+  const el = $('#results')
+  if (!el || !['history', 'people'].includes(page) || el.matches(':active')) return
+  const top = panel.scrollTop
+  el.innerHTML = page === 'people' ? panels.people(w, query) : panels.events(w, query)
+  panel.scrollTop = top
+}
+function origins() {
+  const f = $<HTMLFormElement>('#genesis'),
+    pop = Number(f.population.value)
+  $('#origins').textContent =
+    pop > 500
+      ? 'Crowding can exhaust food stores. A large world gives settlers more land.'
+      : pop === 2
+        ? 'Watch the first family grow. Add unrelated settlers for future generations.'
+        : pop === 0
+          ? 'Begin without people or structures. Use “Spawn two humans” to introduce life.'
+          : 'Each person has a name, inherited traits and memories.'
+  if (!pop) f.start.value = 'wild'
+  f.start.disabled = !pop
+  f.querySelectorAll<HTMLButtonElement>('.presets button').forEach((b) =>
+    b.classList.toggle('active', b.dataset.do === 'preset:' + pop)
+  )
+}
+async function catalog() {
+  open('worlds', title('Worlds & timelines', 'Globe') + '<p>Reading local saves…</p>', true)
+  const saves = await list()
+  if (page === 'worlds') open('worlds', panels.worlds(saves, w), true)
+}
+function preview(s: string) {
+  input.value = s
+  const p = plan(
+    w,
+    s,
+    Object.keys(selection).length ? selection : tile(w, scene.center) ? { point: scene.center } : {}
+  )
+  pending = p
+  let content = title(p.title, 'Sparkles') + `<blockquote>${e(s)}</blockquote><p>${e(p.description)}</p>`
+  if (!p.error) {
+    const { baseline, changed, days } = forecast(w, p)
+    content +=
+      `<small class="accent">${e(p.systems.join(' · '))}</small><h3>Estimate after ${days} days</h3>` +
+      panels.comparison(baseline, changed) +
+      `<p>${e(p.risks)}</p><small>Two simulated futures from this moment. Further interventions can change the outcome.</small>`
   }
- case 'random':$<HTMLInputElement>('[name=seed]').value=panels.fresh().seed;break
- default:if(page===a&&!modal)close();else show(a)
- }
+  open(
+    'preview',
+    content +
+      `<div class="actions">${btn('edit', 'Edit', 'Pencil', 'chip')}${btn('close', 'Cancel', undefined, 'chip')}${p.error ? btn('powers', 'Powers', 'Sparkles', 'gold') : btn('enact', 'Confirm', 'Check', 'gold')}</div>`,
+    true
+  )
 }
-function fail(err:unknown){console.error(err);toast(err instanceof Error?err.message:'Unable to complete action')}
-document.addEventListener('click',ev=>{
- const b=(ev.target as HTMLElement).closest<HTMLElement>('[data-do]')
- if(b)act(b.dataset.do!).catch(fail)
+function skip(days: number) {
+  open(
+    'skip',
+    title('Passing time', 'Clock') +
+      `<p id="progress">Simulating ${num(days)} days…</p>${btn('close', 'Cancel', 'X', 'chip')}`,
+    true
+  )
+  worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' })
+  worker.onmessage = ({ data }: MessageEvent<SkipProgress>) => {
+    if (data.w) {
+      mark()
+      speed = 0
+      replace(data.w, false)
+      toast('Advanced ' + num(days) + ' days')
+      return
+    }
+    $('#progress').textContent = num(data.done) + ' / ' + num(days) + ' days'
+  }
+  worker.onerror = () => {
+    close()
+    toast('Time travel failed. Your world is unchanged.')
+  }
+  worker.postMessage({ w, days })
+}
+async function act(action: string) {
+  const [a, id] = action.split(':')
+  if (a === 'cmd') {
+    preview(action.slice(4))
+    return
+  }
+  switch (a) {
+    case 'close':
+      close()
+      break
+    case 'audio':
+      sound.toggle()
+      $('#settings [data-do=audio]').innerHTML = icon(sound.enabled ? 'Volume2' : 'VolumeX', 19)
+      if (page === 'settings') show(page)
+      break
+    case 'quality':
+      scene.quality = id as Scene['quality']
+      show('settings')
+      break
+    case 'cycle':
+      scene.nightCycle = !scene.nightCycle
+      show('settings')
+      break
+    case 'labels':
+      hideLabels = !hideLabels
+      show('settings')
+      break
+    case 'collapse':
+      collapsed = !collapsed
+      prevEvent = undefined
+      refresh()
+      break
+    case 'pause':
+      speedTo(speed ? 0 : lastSpeed)
+      break
+    case 'speed':
+      speedTo(+id)
+      break
+    case 'reset':
+      following = false
+      selection = {}
+      close()
+      scene.reset()
+      break
+    case 'zoom-in':
+    case 'zoom-out':
+      scene.zoom(a === 'zoom-in' ? 1.5 : 1 / 1.5)
+      break
+    case 'layer':
+      scene.overlay = id as Scene['overlay']
+      close()
+      break
+    case 'metric':
+      metric = id as typeof metric
+      show('world')
+      break
+    case 'event': {
+      const ev = w.events[+id]
+      if (!ev) break
+      if (ev.person) {
+        void act('person:' + ev.person)
+        break
+      }
+      if (ev.point) {
+        scene.focus(ev.point, 1.6)
+        pick({ point: ev.point })
+      }
+      toast(ev.text)
+      break
+    }
+    case 'person':
+    case 'village':
+    case 'building': {
+      pick({ [a]: +id })
+      const p = position()
+      if (p) scene.focus(p, a === 'person' ? 6 : a === 'building' ? 4 : 1.7)
+      break
+    }
+    case 'focus':
+    case 'follow': {
+      following = a === 'follow' && !following
+      const p = position()
+      if (p) scene.focus(p, selection.person ? 8 : 4)
+      refresh()
+      break
+    }
+    case 'gene':
+      preview(
+        'Set ' +
+          id +
+          ' to ' +
+          $<HTMLInputElement>('#' + id).value +
+          (id === 'lifespan' ? ' years' : '') +
+          (selection.person ? ' for this person' : '')
+      )
+      break
+    case 'edit':
+    case 'talk':
+      close(true)
+      if (a === 'talk') input.value = 'Tell this person: '
+      input.focus()
+      break
+    case 'enact':
+      if (pending && !pending.error) {
+        mark()
+        enact(w, pending)
+        input.value = ''
+        toast(pending.title)
+        close()
+      }
+      break
+    case 'skip':
+      skip(+id)
+      break
+    case 'rewind': {
+      const target = checkpoints[+id]
+      await save(w, w.config.name + ' · Before rewind')
+      speed = 0
+      replace(structuredClone(target))
+      toast('History restored. Original timeline saved.')
+      break
+    }
+    case 'worlds':
+      await catalog()
+      break
+    case 'save':
+      await save(w, $<HTMLInputElement>('#savename').value)
+      await catalog()
+      toast('Timeline saved locally')
+      break
+    case 'delete':
+      open(
+        'delete',
+        title('Delete this save?', 'Trash2') +
+          '<p>This permanently removes the selected timeline from this device.</p><div class="actions">' +
+          btn('worlds', 'Keep', undefined, 'chip') +
+          btn('remove:' + id, 'Delete', 'Trash2', 'gold') +
+          '</div>',
+        true
+      )
+      break
+    case 'remove':
+      await remove(id)
+      await catalog()
+      break
+    case 'compare': {
+      const other = await load(id)
+      open(
+        'compare',
+        title('Compare timelines', 'History') +
+          '<p>Saved · ' +
+          e(other.config.name) +
+          ' · ' +
+          date(other.day) +
+          '</p><p>Current · ' +
+          e(w.config.name) +
+          ' · ' +
+          date(w.day) +
+          '</p>' +
+          (other.config.seed !== w.config.seed ? '<p>These worlds have different seeds.</p>' : '') +
+          panels.comparison(other, w, true) +
+          btn('worlds', 'Back to timelines', 'ChevronLeft', 'chip'),
+        true
+      )
+      break
+    }
+    case 'load': {
+      const next = await load(id)
+      await save(w, w.config.name + ' · Before load', 'previous')
+      speed = 0
+      replace(next)
+      toast('World restored · Paused')
+      break
+    }
+    case 'preset': {
+      const f = $<HTMLFormElement>('#genesis')
+      f.population.value = id
+      f.start.value = +id > 2 ? 'village' : 'wild'
+      origins()
+      break
+    }
+    case 'random':
+      $<HTMLInputElement>('[name=seed]').value = panels.fresh().seed
+      break
+    default:
+      if (page === a && !modal) close()
+      else show(a)
+  }
+}
+function fail(err: unknown) {
+  console.error(err)
+  toast(err instanceof Error ? err.message : 'Unable to complete action')
+}
+document.addEventListener('click', (ev) => {
+  const b = (ev.target as HTMLElement).closest<HTMLElement>('[data-do]')
+  if (b) act(b.dataset.do!).catch(fail)
 })
-backdrop.onclick=close
-$('#command').onsubmit=ev=>{ev.preventDefault();input.blur();if(!input.value.trim())show('powers');else preview(input.value)}
-panel.oninput=ev=>{
- const t=ev.target as HTMLInputElement
- if(t.id==='search'){query=t.value;results()}
- if(t.type==='range')t.previousElementSibling!.textContent=t.value+t.dataset.unit
- if(t.name==='population')origins()
+backdrop.onclick = () => close()
+$('#command').onsubmit = (ev) => {
+  ev.preventDefault()
+  input.blur()
+  if (!input.value.trim()) show('powers')
+  else preview(input.value)
 }
-panel.onsubmit=async ev=>{
- ev.preventDefault()
- if(page!=='new')return
- const f=new FormData($<HTMLFormElement>('#genesis'))
- const value=(k:string)=>Number(f.get(k))
- const config:Config={name:String(f.get('name')).trim()||'Terra',seed:String(f.get('seed')).trim()||'Elysium',water:value('water')/100,mountains:value('mountains')/100,forest:value('forest')/100,rain:value('rain')/100,temperature:value('temperature'),size:value('size'),population:value('population'),start:f.get('start')==='village'?'village':'wild',mode:f.get('mode')==='progression'?'progression':'free'}
- try{await save(w,w.config.name+' · Previous world','previous')}catch{toast('Browser storage unavailable. Previous world could not be saved.')}
- input.value=''
- speed=1;replace(createWorld(config))
+panel.oninput = (ev) => {
+  const t = ev.target as HTMLInputElement
+  if (t.id === 'search') {
+    query = t.value
+    results()
+  }
+  if (t.type === 'range') t.previousElementSibling!.textContent = t.value + t.dataset.unit
+  if (t.name === 'population') origins()
 }
-window.addEventListener('keydown',ev=>{
- if(ev.key==='Escape'){close();input.blur();return}
- if(modal||/INPUT|SELECT|TEXTAREA/.test((ev.target as HTMLElement).tagName)||ev.altKey||ev.ctrlKey||ev.metaKey)return
- if(ev.key==='/'){ev.preventDefault();input.focus()}
- if(ev.key===' '){ev.preventDefault();act('pause')}
- if('123'.includes(ev.key))speedTo([1,5,25][+ev.key-1])
- if(ev.key==='q'||ev.key==='e')scene.orbit(ev.key==='q'?-.5:.5)
+panel.onsubmit = async (ev) => {
+  ev.preventDefault()
+  if (page !== 'new') return
+  const f = new FormData($<HTMLFormElement>('#genesis'))
+  const value = (k: string) => Number(f.get(k))
+  const config: Config = {
+    name: String(f.get('name')).trim() || 'Terra',
+    seed: String(f.get('seed')).trim() || 'Elysium',
+    water: value('water') / 100,
+    mountains: value('mountains') / 100,
+    forest: value('forest') / 100,
+    rain: value('rain') / 100,
+    oxygen: value('oxygen'),
+    temperature: value('temperature'),
+    size: value('size'),
+    population: value('population'),
+    start: f.get('start') === 'village' ? 'village' : 'wild',
+    mode: f.get('mode') === 'progression' ? 'progression' : 'free',
+  }
+  try {
+    await save(w, w.config.name + ' · Previous world', 'previous')
+  } catch {
+    toast('Browser storage unavailable. Previous world could not be saved.')
+  }
+  input.value = ''
+  speed = 1
+  replace(createWorld(config))
+}
+window.addEventListener('keydown', (ev) => {
+  if (ev.key === 'Escape') {
+    if (!page) {
+      following = false
+      selection = {}
+    }
+    close()
+    input.blur()
+    return
+  }
+  if (
+    modal ||
+    /INPUT|SELECT|TEXTAREA/.test((ev.target as HTMLElement).tagName) ||
+    ev.altKey ||
+    ev.ctrlKey ||
+    ev.metaKey
+  )
+    return
+  if (ev.key === '+' || ev.key === '=') scene.zoom(1.5)
+  if (ev.key === '-') scene.zoom(1 / 1.5)
+  if (ev.key === '/') {
+    ev.preventDefault()
+    input.focus()
+  }
+  if (ev.key === ' ') {
+    ev.preventDefault()
+    act('pause')
+  }
+  if ('123'.includes(ev.key)) speedTo([1, 5, 25][+ev.key - 1])
+  if (ev.key === 'q' || ev.key === 'e') scene.orbit(ev.key === 'q' ? -0.5 : 0.5)
 })
-$('#scene').addEventListener('pointerdown',()=>following=false)
+$('#scene').addEventListener('pointerdown', () => (following = false))
 replace(w)
-let last=performance.now(),lastUi=0
-function frame(now:number){
- const dt=Math.max(0,Math.min(.5,(now-last)/1000))
- last=now
- const paused=modal||!speed
- if(!paused){
-  elapsed+=speed*dt*.65
-  const ticks=Math.floor(elapsed)
-  if(ticks){
-   const prev=Math.floor(w.day/30)
-   elapsed-=ticks
-   advance(w,ticks)
-   if(Math.floor(w.day/30)>prev)mark()
-   if(now-lastUi>160||speed===1){refresh();results();lastUi=now}
+let last = performance.now(),
+  lastUi = 0
+function frame(now: number) {
+  const dt = Math.max(0, Math.min(1, (now - last) / 1000))
+  last = now
+  const paused = modal || !speed
+  if (!paused) {
+    elapsed += speed * dt * 0.65
+    const ticks = Math.floor(elapsed)
+    if (ticks) {
+      const prev = Math.floor(w.day / 30)
+      elapsed -= ticks
+      advance(w, ticks)
+      if (Math.floor(w.day / 30) > prev) mark()
+      if (now - lastUi > 160 || speed === 1) {
+        refresh()
+        results()
+        lastUi = now
+      }
+    }
   }
- }
- const p=following&&position()
- if(p)scene.focus(p)
- scene.update(w,dt,paused,selection)
- labels()
- sound.update(w,scene.center,scene.level)
- requestAnimationFrame(frame)
+  const p = following && position()
+  if (p) scene.focus(p)
+  scene.update(w, dt, paused, selection)
+  labels()
+  sound.update(w, scene.center, scene.level)
+  requestAnimationFrame(frame)
 }
 frame(last)
-$('#loading').hidden=true
+$('#loading').hidden = true

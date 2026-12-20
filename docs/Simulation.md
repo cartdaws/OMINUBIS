@@ -28,15 +28,15 @@ Run `npm run bench` for generation and simulation measurements. The table record
 
 | Side in tiles | Start | Years | Generate ms | Advance ms | ms/day | End | Births | Deaths | Buildings | Final KiB |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-|64|0|1|28|69|0.575|0|0|0|0|386|
-|64|2|1|7.5|29|0.243|3|1|0|2|389|
-|64|48|1|49.9|113|0.939|49|1|0|22|416|
-|64|500|1|115.2|459|3.826|504|4|0|96|666|
-|64|1000|1|125.2|589|4.91|1007|7|0|96|917|
-|64|2000|1|104.2|637|5.308|514|0|1486|96|741|
-|96|2000|1|95.8|748|6.23|2000|0|0|253|1894|
-|64|2|100|6.7|1095|0.091|0|5|7|4|431|
-|64|48|100|6.6|8647|0.721|374|421|95|33|735|
+|64|0|1|12.2|9|0.073|0|0|0|0|386|
+|64|2|1|3.8|22|0.186|3|1|0|2|389|
+|64|48|1|8.9|33|0.277|49|1|0|22|417|
+|64|500|1|41.8|187|1.56|504|4|0|96|666|
+|64|1000|1|78.2|219|1.822|1007|7|0|96|917|
+|64|2000|1|44.6|370|3.087|514|0|1486|96|742|
+|96|2000|1|110.9|415|3.458|2000|0|0|253|1895|
+|64|2|100|4.4|1030|0.086|0|5|7|4|431|
+|64|48|100|7.5|4587|0.382|374|421|95|33|735|
 
 Two founders established a settlement during their first year. Their descendants lacked unrelated partners and the family eventually died out. Introducing newcomers can help. The default settlement sustained multiple generations. At 2,000 on the smaller map, building plots and forage became scarce and famine followed. Try the 96×96 map for that start. These examples show outcomes of particular configurations. Long-term viability depends on local resources, weather, available land and human choices.
 

@@ -3,22 +3,25 @@ import type { World } from './model'
 
 // A sub-tile distance field gives foam that wraps sandbars and follows coast edits.
 // A pair of chamfer passes is linear in the map area, irrespective of shoreline length.
-function shore(w:World) {
-  const n=(w.config.size+40)*4
-  const d=new Uint8Array(n*n).fill(255)
-  for(const t of w.tiles){
-    if(t.h<1)continue
-    for(let j=0;j<4;j++)for(let i=0;i<4;i++)d[((t.z+20)*4+j)*n+(t.x+20)*4+i]=0
+function shore(w: World) {
+  const n = (w.config.size + 40) * 4
+  const d = new Uint8Array(n * n).fill(255)
+  for (const t of w.tiles) {
+    if (t.h < 1) continue
+    for (let j = 0; j < 4; j++)
+      for (let i = 0; i < 4; i++) d[((t.z + 20) * 4 + j) * n + (t.x + 20) * 4 + i] = 0
   }
-  for(let i=n+1;i<n*n-n-1;i++)d[i]=Math.min(d[i],d[i-1]+3,d[i-n]+3,d[i-n-1]+4,d[i-n+1]+4)
-  for(let i=n*n-n-2;i>n;i--)d[i]=Math.min(d[i],d[i+1]+3,d[i+n]+3,d[i+n+1]+4,d[i+n-1]+4)
-  const tex=new T.DataTexture(d,n,n,T.RedFormat)
-  tex.minFilter=tex.magFilter=T.LinearFilter
-  tex.needsUpdate=true
+  for (let i = n + 1; i < n * n - n - 1; i++)
+    d[i] = Math.min(d[i], d[i - 1] + 3, d[i - n] + 3, d[i - n - 1] + 4, d[i - n + 1] + 4)
+  for (let i = n * n - n - 2; i > n; i--)
+    d[i] = Math.min(d[i], d[i + 1] + 3, d[i + n] + 3, d[i + n + 1] + 4, d[i + n - 1] + 4)
+  const tex = new T.DataTexture(d, n, n, T.RedFormat)
+  tex.minFilter = tex.magFilter = T.LinearFilter
+  tex.needsUpdate = true
   return tex
 }
 
-const vertexShader=`
+const vertexShader = `
 varying vec2 world;
 void main(){
   vec4 q=modelMatrix*vec4(position,1.);
@@ -26,7 +29,7 @@ void main(){
   gl_Position=projectionMatrix*viewMatrix*q;
 }
 `
-const fragmentShader=`
+const fragmentShader = `
 varying vec2 world;
 uniform sampler2D shore;
 uniform float span;
@@ -69,25 +72,34 @@ void main(){
 }
 `
 export class Sea {
-  private uniforms={shore:{value:null as T.DataTexture|null},span:{value:0},time:{value:0},dir:{value:new T.Vector2()},sun:{value:1}}
-  mesh=new T.Mesh(new T.PlaneGeometry(950,950).rotateX(-Math.PI/2),new T.ShaderMaterial({uniforms:this.uniforms,vertexShader,fragmentShader}))
-  private map?:World
-  private mask?:Uint8Array
-  private revision=-1
-  update(w:World,time:number,angle:number,sun:number){
-    const u=this.uniforms
-    if(this.map!==w||this.revision!==w.terrainVersion){
-      if(this.map!==w||!this.mask||w.tiles.some((t,i)=>Number(t.h>0)!==this.mask![i])){
+  private uniforms = {
+    shore: { value: null as T.DataTexture | null },
+    span: { value: 0 },
+    time: { value: 0 },
+    dir: { value: new T.Vector2() },
+    sun: { value: 1 },
+  }
+  mesh = new T.Mesh(
+    new T.PlaneGeometry(950, 950).rotateX(-Math.PI / 2),
+    new T.ShaderMaterial({ uniforms: this.uniforms, vertexShader, fragmentShader })
+  )
+  private map?: World
+  private mask?: Uint8Array
+  private revision = -1
+  update(w: World, time: number, angle: number, sun: number) {
+    const u = this.uniforms
+    if (this.map !== w || this.revision !== w.terrainVersion) {
+      if (this.map !== w || !this.mask || w.tiles.some((t, i) => Number(t.h > 0) !== this.mask![i])) {
         u.shore.value?.dispose()
-        u.shore.value=shore(w)
-        u.span.value=w.config.size+40
-        this.mask=Uint8Array.from(w.tiles,t=>Number(t.h>0))
+        u.shore.value = shore(w)
+        u.span.value = w.config.size + 40
+        this.mask = Uint8Array.from(w.tiles, (t) => Number(t.h > 0))
       }
-      this.map=w
-      this.revision=w.terrainVersion
+      this.map = w
+      this.revision = w.terrainVersion
     }
-    u.dir.value.set(Math.sin(angle),Math.cos(angle))
-    u.time.value=time
-    u.sun.value=sun
+    u.dir.value.set(Math.sin(angle), Math.cos(angle))
+    u.time.value = time
+    u.sun.value = sun
   }
 }
