@@ -1,0 +1,27 @@
+// Serializable deterministic state. One tile is one render unit, +z points south.
+// Day 0 = spring 1, year 1. One compressed year = 120 days.
+export type Point={x:number,z:number}
+export type Tile=Point & {h:number; trees:number; fertility:number; moisture:number; food:number; river:boolean}
+// integer h, sea at 0. h>=1 is land. trees integer 0..3, fertility and moisture 0..1, food 0..100.
+export const RISE=0.46
+export const YEAR=120
+export type Config={name:string;seed:string;size:number;water:number;mountains:number;forest:number;temperature:number;rain:number;population:number;start:'wild'|'village';mode:'free'|'progression'}
+// size 48|64|96. water mountains forest 0..1, temperature Celsius, rain multiplier 0..2
+export type Genes={lifespan:number;fertility:number;metabolism:number;strength:number;resistance:number}
+export type Person=Point & {id:number;name:string;age:number;sex:'F'|'M';health:number;hunger:number;energy:number;faith:number;trait:string;job:string;action:string;thought:string;memories:string[];partner?:number;parents:number[];genes:Genes;village:number;target?:Point;immortal?:boolean;noSleep?:boolean;frozen?:boolean;prophet?:boolean;pregnant?:number}
+// age in days. health hunger energy 0..100 (high hunger = bad), faith -100..100. x,z floating.
+export type Building=Point & {id:number;kind:'House'|'Farm'|'Windmill'|'Temple'|'Market'|'Workshop'|'Well'|'Tower';progress:number;village:number}
+// progress 0..1, building center integer, reserve at least 3 tile spacing
+export type Village=Point & {id:number;name:string;food:number;wood:number;stone:number;tech:string[];government:string;leader?:number;stability:number;wealth:number;price:number;religion:string;frozen?:boolean;roads:Point[]}
+export type EventKind='birth'|'death'|'build'|'divine'|'nature'|'society'|'discovery'|'love'
+export type Chronicle={day:number;text:string;kind:EventKind;point?:Point;person?:number}
+export type Rule={key:'rain'|'temperature'|'oxygen';before:number;end:number}
+export type World={config:Config;day:number;rng:number;nextId:number;tiles:Tile[];villages:Village[];people:Person[];buildings:Building[];events:Chronicle[];history:{day:number;population:number;food:number;faith:number}[];rules:Rule[];rain:number;temperature:number;oxygen:number;raining:boolean;disease:boolean;immortal:boolean;noSleep:boolean;afterlife:boolean;souls:Person[];dead:Record<number,{name:string;parents:number[];day:number}>;terrainVersion:number;structuresVersion:number;births:number;deaths:number}
+export type Selection={point?:Point;person?:number;building?:number;village?:number}
+export const clamp=(x:number,a=0,b=1)=>Math.max(a,Math.min(x,b))
+export function hash(s:string){let v=2166136261;for(const c of s)v=Math.imul(v^c.charCodeAt(0),16777619);return v>>>0}
+export function random(w:World){w.rng=(Math.imul(1664525,w.rng)+1013904223)>>>0;return w.rng/4294967296}
+export function tile(w:World,p:Point){const x=Math.round(p.x),z=Math.round(p.z),n=w.config.size;return (x>=0&&z>=0&&x<n&&z<n)?w.tiles[z*n+x]:undefined}
+export const dist=(a:Point,b:Point)=>Math.hypot(a.x-b.x,a.z-b.z)
+export function log(w:World,kind:EventKind,text:string,p?:Point,person?:number){w.events.unshift({day:w.day,text,kind,point:p&&{x:p.x,z:p.z},person});if(w.events.length>300)w.events.pop()}
+export const defaults:Config={name:'Aetheria',seed:'Elysium',size:64,water:.43,mountains:.65,forest:.55,temperature:19,rain:1,population:48,start:'village',mode:'free'}
