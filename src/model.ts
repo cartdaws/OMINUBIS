@@ -8,7 +8,7 @@ export const YEAR=120
 export type Config={name:string;seed:string;size:number;water:number;mountains:number;forest:number;temperature:number;rain:number;population:number;start:'wild'|'village';mode:'free'|'progression'}
 // size 48|64|96. water mountains forest 0..1, temperature Celsius, rain multiplier 0..2
 export type Genes={lifespan:number;fertility:number;metabolism:number;strength:number;resistance:number}
-export type Person=Point & {id:number;name:string;age:number;sex:'F'|'M';health:number;hunger:number;energy:number;faith:number;trait:string;job:string;action:string;thought:string;memories:string[];partner?:number;parents:number[];genes:Genes;village:number;target?:Point;immortal?:boolean;noSleep?:boolean;frozen?:boolean;prophet?:boolean;pregnant?:number}
+export type Person=Point & {id:number;name:string;age:number;sex:'F'|'M';health:number;hunger:number;energy:number;faith:number;trait:string;job:string;action:string;thought:string;memories:string[];partner?:number;parents:number[];genes:Genes;village:number;target?:Point;immortal?:boolean;noSleep?:boolean;frozen?:boolean;prophet?:boolean;pregnant?:number;coParent?:{id:number;genes:Genes};lastBirth?:number}
 // age in days. health hunger energy 0..100 (high hunger = bad), faith -100..100. x,z floating.
 export type Building=Point & {id:number;kind:'House'|'Farm'|'Windmill'|'Temple'|'Market'|'Workshop'|'Well'|'Tower';progress:number;village:number}
 // progress 0..1, building center integer, reserve at least 3 tile spacing
