@@ -606,10 +606,13 @@ function interpret(w: World, input: string, target: Selection, scope: Scope): Pl
     }
   }
   const embody = raw.match(
-    /^(?:walk among (?:them|us|humanity|the people)|become (?:mortal|human)|take (?:a )?(?:mortal|human) (?:form|body)|incarnate)(?: here)?(?: as (.+))?$/i
+    /^(?:walk among (?:them|us|humanity|the people)|become (?:mortal|human)|take (?:a )?(?:mortal|human) (?:form|body)|incarnate)(?: here)?(?: as (.+?))?(?: (?:at \(?(\d+), ?(\d+)\)?|in (.+)))?$/i
   )
   if (embody) {
-    const at = contextOf(w, target).point
+    const town = w.villages.find((v) => v.name.toLowerCase() === embody[4]?.toLowerCase())
+    if (embody[4] && !town) return reject(`No town is called ${embody[4]}.`)
+    const at = town ?? (embody[2] ? { x: +embody[2], z: +embody[3] } : contextOf(w, target).point)
+    if (!tile(w, at) || at.x >= w.config.size) return reject('Choose coordinates on the map.')
     const error = incarnation(w, at, embody[1])
     if (error) return reject(error)
     const site = landing(w, at)!
@@ -655,6 +658,8 @@ function interpret(w: World, input: string, target: Selection, scope: Scope): Pl
       return list.length === 1 ? list[0] : undefined
     })
     if (!w.config.planet) return reject('Create a planetary world to use this power.')
+    const unknown = !a ? join[1] : !b ? join[2] : undefined
+    if (unknown) return reject(`No town is called ${unknown}.`)
     if (!a || !b || a === b)
       return reject('Name two different towns, as in “Build a road from Eldenwood to Vesper”.')
     const route = survey(w, a, b)

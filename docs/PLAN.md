@@ -18,12 +18,17 @@ The day counter begins at zero. The UI labels that state Year 1, Day 1. Four 30-
 | src/sim.ts | createWorld(config) assembles the state, then calls generate, spawn and found. advance(w, days) accepts whole, nonnegative days and updates state in place. Climate and food growth precede people and village accounting. Temporary laws expire after their final tick. |
 | src/people.ts | spawn(w, count, point?) and peopleDay(w) handle work, needs, household ties, death archives and inheritance. Current people are full records. Work targets use local samples and building footprints use a tile index. |
 | src/civ.ts | found(w), construct(w, kind, point) and civDay(w) own plot reservation, shared resources, roads, learning, governance and exchange. FoodFlow captures direct changes to storage in a tick. |
-| src/biology.ts | The premises of an experiment: appetite, unlimited food, flight and amphibious life, for the whole world or one species. Exposes capability functions (mouths, reserves, movement, passable, reachable, carriers). Work, travel, trade, settlement and prices ask these functions instead of assuming a human who walks and eats. |
+| src/biology.ts | The premises of an experiment: appetite, unlimited food, flight, amphibious life, company, sunlight and water, for the whole world or one species. Exposes capability functions (mouths, reserves, movement, passable, reachable, carriers). Work, travel, trade, settlement and prices ask these functions instead of assuming a human who walks and eats. |
 | src/adaptation.ts | Each resident's lived experience of eight needs, the factions that share a complaint, one-year trials of institutions, the vote that keeps or drops them, and what neighbors borrow. Contains no rule linking a condition to a response. |
 | src/eras.ts | Inventions with prerequisites, inquiry from people with free time, research priorities, building styles and engine output. |
 | src/society.ts | Language, art, households, firms, coinage and their powers. Coins only move between purses, firms and treasuries here. |
 | src/territory.ts | Claims, contested land, war wounds and border changes, contact routes, renovation, abandonment and ruins. |
 | src/politics.ts, markets.ts, culture.ts, migration.ts | Government and treaties, laws and wages, schools and belief, household travel. Each exports its simulation step, its powers and an HTML report. |
+| src/decree.ts | Regions, audiences and time limits. zone() changes climate in an area. schedule() records exactly what a timed act changed, so lapse() restores only values nobody has altered since. |
+| src/doctrine.ts | Eight convictions, how a listener interprets words, teachings, faiths, leaders, rites, offerings and schisms. Contains no rule linking a condition to a belief beyond what a person hopes to hear. |
+| src/presence.ts | The visible presence and the avatar. The avatar is an ordinary Person with an order attached. Recognition is stored per witness. |
+| src/architect.ts | Moving, converting and removing buildings, route surveys, roads and bridges. |
+| src/divinityUI.ts, radiance.ts | The Faith panel, personal beliefs, avatar controls and the light of a presence. |
 | src/edict.ts, powers.ts | The Power contract and the catalog of all domains. The catalog is built on first use because the simulation modules import one another. |
 | src/civilizationUI.ts | Powers browser, town reports, personal circumstances and laws of nature. |
 | src/divine.ts | plan(w, text, selection) validates and emits a typed operation or an explanation. forecast(w, plan) executes on two detached copies. enact(w, plan) checks tick, revision, target and rank, commits one operation and records witnesses. Extend all three paths with the same operation schema. |
@@ -62,17 +67,23 @@ OMINUBIS exists to run experiments on hypothetical civilizations. This milestone
 
 Known gaps to consider before or during later milestones:
 
-- Amphibious people travel through and forage the sea, but every building still stands on land. Underwater cities need seabed plots, construction and rendering.
-- Institutions converge. Progressive taxes, shorter days and schools were kept under every premise tested. A wider set of practices, and costs that depend on the premise, would make outcomes more distinct.
+- Institutions still converge. Version 0.4 added nine practices with costs that depend on circumstances, yet shorter days, common savings and schools remain the usual result. Differences between premises are clearer in settlement, work and population than in law.
 - Wars rarely start without divine help, because stores are usually ample.
-- Other bodily needs, such as light, water, warmth or company, need their own capability functions.
 
-### 4. Divinity
+### 4. Divinity · delivered in 0.4
 
-- Expand operation schemas to regions, durations and species. Add a server-only optional language interpreter that can propose validated operations. Keep confirmation, scope checks and the local parser.
-- Build persistent teachings, ritual, competing interpretations and institutions. Prophets need influence networks, ambiguity and incentives to reinterpret a teaching.
-- Add a visible divine presence and a controllable avatar. Model recognition, anonymity and mortal embodiment with the same physical needs, movement and relationship records as residents. Distinguish a physical appearance from the existing revelation command.
-- Extend the architect beyond placing completed designs to editing structures and infrastructure with collision and route validation.
+- **Decrees.** Commands accept regions, towns, species and durations. Forecasts, confirmation and checks cover all of them.
+- **Doctrine.** Teachings persist and are understood differently by different listeners. They spread by conversation. Leaders reinterpret doctrine for followers, donors and their own convictions. Writing it down slows this. Rites are chosen by results. Dissent divides congregations.
+- **Presence and avatar.** A manifestation is witnessed only nearby. The avatar uses the same body, movement, relationships and mortality as any resident, and each person decides for themselves who it is.
+- **Architect.** Buildings can be moved, converted, restyled, restored and removed. Roads and bridges are surveyed against cliffs, buildings and open water.
+- **Foundations finished first.** Seabed towns, three more bodily needs and nine more institutions.
+
+Left out or still limited:
+
+- The optional language interpreter needs a server, and OMINUBIS runs entirely in the browser. The local parser remains the only interpreter.
+- Words are read by matching a vocabulary to eight convictions. Irony, metaphor and languages other than English are not understood.
+- Oxygen cannot be regional. Bridges cross water but do not span valleys.
+- Faiths have no buildings, clergy or budgets of their own beyond a leader and offerings.
 
 ### 5. Eternity
 

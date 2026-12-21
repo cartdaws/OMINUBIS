@@ -1,4 +1,4 @@
-# OMINUBIS · Civilization 0.3
+# OMINUBIS · Divinity 0.4
 
 *Every decision creates a different history.*
 
@@ -47,7 +47,7 @@ npm run preview -- --host 127.0.0.1 --port 3000 --strictPort
 
 ### Change human nature
 
-1. Choose **New world** and find **Human nature**. Remove the need to eat, make food unlimited, or grant flight or amphibious life. You can also change these during play under **World → Laws of nature**, or give them to one species in the species editor.
+1. Choose **New world** and find **Human nature**. Remove the need to eat, make food unlimited, grant flight or amphibious life, or change the need for company, sunlight or water. You can also change these during play under **World → Laws of nature**, or give them to one species in the species editor.
 2. Advance a few decades. Open a town and choose **Society** to see what residents lack, which factions formed, what is on trial and what the town has learned. **Economy**, **Politics** and **Culture** show the rest.
 3. To compare premises without the interface, run identical worlds side by side:
 
@@ -57,6 +57,29 @@ npm run lab -- --years 100 --seeds 3 --only baseline,flight
 ```
 
 No rule says how people should react. Use several seeds, since a single history can turn on luck. See [what the model found and how far to trust it](docs/Simulation.md#experiments-with-human-nature).
+
+### Teach, appear and live among them
+
+1. Open **Faith**. Type **Proclaim: Share the harvest under the quiet stars**. Return to the panel to see who remembers it and what each listener thought it meant. Plain words are understood alike. Vague words are filled in by what each person lacks.
+2. Advance some years and open a faith. Its doctrine is shown beside what its followers believe. Leaders reinterpret it, and congregations that drift too far divide.
+3. Select a town and type **Walk among them as Ilya Stone**. You get an ordinary body that tires, hungers, ages and can die. Select land and use **Walk here**, or type **Say: Learn to live in peace** to speak to those within earshot. Wonders raise suspicion about who you are.
+4. **Manifest here** shows a visible presence that only people nearby witness. **Withdraw my presence** ends it.
+
+### Give a decree a place, a people or an end
+
+Add a region, town or species, and a duration, to a command:
+
+- **Stop rainfall in the tropics for 2 years**
+- **Set temperature in the northern hemisphere to 5°C**
+- **Tax the rich in Eldenwood for 3 years**
+- **Heal every Avian** (after creating a species of that name)
+- **Let humanity fly for 10 years**
+
+Decrees in force appear under **Faith** and can be lifted early. When one ends it undoes only what it changed, and leaves alone anything people have since changed themselves.
+
+### Rebuild a town
+
+Select a building to move, convert, restyle, restore or demolish it. **Build a road from Vesper to Ashwatch**, using the names of two of your towns, finds a route around cliffs and buildings and bridges up to nine tiles of water at a time. Towns can be up to 120 tiles apart. Aetheria's four founding towns are on separate landmasses, so roads there come into use once a town founds another nearby. A refusal explains the reason. Towns joined by road trade more cheaply, and people can walk across bridges.
 
 ### Explore a whole planet
 
@@ -100,23 +123,24 @@ Drag to rotate. Tap a village label to land, or choose a tile and select **Explo
 | Settings | Gear for rendering quality, day/night lighting, names and sound. Audio is opt-in. |
 | Preserve a branch | Click the world name, enter a label and save. Each manual save creates a new IndexedDB entry. |
 
-The last selected target stays active when a panel closes. With no selection, local actions aim near the center of the view. An empty planet in orbit defaults to its founding site. The species editor uses the first settlement as its default orbital target. A command can also name a unique resident or town, or specify a tile, such as **Create a mountain at 22, 18**. For a message, select a resident and try **Tell this person: Share your harvest**. A teaching changes memories and opinions. The text does not force an action.
+The last selected target stays active when a panel closes. With no selection, local actions aim near the center of the view. An empty planet in orbit defaults to its founding site. The species editor uses the first settlement as its default orbital target. A command can also name a unique resident or town, or specify a tile, such as **Create a mountain at 22, 18**. For a message, select a resident and try **Tell this person: Share your harvest**. A teaching changes memories, opinions and convictions. The text does not force an action.
 
 ## What is modeled
 
 - Spherical planets with 256×128, 384×192 or 512×256 grids, continental terrain, seven land biomes, forests, rivers, soil water, forage, seasonal temperature, oxygen, drought and wildfire risk. Rivers act as water sources. Mountains and water affect trade costs.
 - Up to 2,000 living people with identity, relationships, inherited quantitative traits, activities, health, hunger, energy, opinions and memories. Fertility, lifespan, metabolism, strength and resistance can be edited. Skills, personal preferences and directed friendships affect behavior. Residents can teach, care for one another, grieve and disagree.
-- Shared settlement stores, prices, wages, household savings, firms, coinage, taxes, construction in five styles, ruins, eight building types and trade. Eighteen discoveries with prerequisites, schools, art, languages, factions, elections, revolts, alliances, wars and migration. Towns try institutions and keep the ones residents find useful. Larger starting populations can produce multiple settlements if the map has suitable land.
+- Shared settlement stores, prices, wages, household savings, firms, coinage, taxes, construction in five styles, ruins, eight building types and trade. Eighteen discoveries with prerequisites, schools, art, languages, factions, elections, revolts, alliances, wars and migration. Towns try institutions and keep the ones residents find useful. Amphibious people also build towns on the shallow seabed.
+- Convictions, faiths with doctrine, leaders, rites and offerings, reinterpretation, schisms and scripture. A visible presence and one mortal avatar at a time. Larger starting populations can produce multiple settlements if the map has suitable land.
 - Unlimited powers or progression through one and five births. Examples include prophecy, revelation, private teachings, afterlife retention, immortality, local stasis, architecture, provisioning, terrain and climate.
-- Forecasts simulate 30 days with and without the command, or seven days above 600 people. Only rain, temperature and oxygen accept timed overrides. Unsupported commands give an explanation. No AI service, account or API key is needed.
+- Forecasts simulate 30 days with and without the command, or seven days above 600 people. Climate can be set by region and most standing laws accept a duration. Unsupported commands give an explanation. No AI service, account or API key is needed.
 - Chunked geometry, instanced miniatures, adaptive detail, weather, optional day/night lighting and a synthesized soundscape. An accelerated skip uses a worker and can be canceled. One year is 120 simulation days.
 
 ## Current boundaries
 
-- The world has finite resolution. Orbital relief and the local isometric grid use different projections, with a visible transition. Distances and body sizes are stylized. The surface wraps east and west and stops at the polar rows. The largest grid has 131,072 cells. There is no arbitrary anatomy or first-person incarnation. Amphibious people cross and forage the sea but still build on land. Industry is a few production effects, not a supply chain. The eight building designs are procedural variants with fixed functions.
-- People are software agents. Opinions and thoughts are generated from rules. Disease is a health risk without a transmission network. Income, religion, technology and genetics are simplified. The afterlife retains records of future deaths without judgment or reincarnation. The optional 80-second lighting cycle is visual.
+- The world has finite resolution. Orbital relief and the local isometric grid use different projections, with a visible transition. Distances and body sizes are stylized. The surface wraps east and west and stops at the polar rows. The largest grid has 131,072 cells. There is no arbitrary anatomy or first-person view. Seabed towns stay on shallow shelves. Oxygen is always worldwide. Industry is a few production effects, not a supply chain. The eight building designs are procedural variants with fixed functions.
+- People are software agents. Opinions and thoughts are generated from rules. Disease is a health risk without a transmission network. Income, religion, technology and genetics are simplified. The game reads a teaching by matching words to eight ideas. It does not understand language. The afterlife retains records of future deaths without judgment or reincarnation. The optional 80-second lighting cycle is visual.
 - Live ticks and forecasts use the main thread. The simulation tracks all living residents individually. Population capacity and sustainable population differ. Even on a large planet, a settlement with too little farmland can starve. Individual simulation is capped at 2,000 living people. There is no household or million-person cohort simulation.
-- Save manually before leaving. Reloading starts Aetheria again, with saved branches available from the world name menu. Creating or loading a world replaces a rotating previous-world backup. Rewind saves the current branch before restoring a recent in-memory checkpoint. The maximum is 10 checkpoints, reduced to 5 in larger worlds. A skip checkpoints its starting point. Legacy Genesis island saves retain their original geography and simpler behavior. New planets use the full Civilization model. There is no arbitrary-day rewind or cloud sync.
+- Save manually before leaving. Reloading starts Aetheria again, with saved branches available from the world name menu. Creating or loading a world replaces a rotating previous-world backup. Rewind saves the current branch before restoring a recent in-memory checkpoint. The maximum is 10 checkpoints, reduced to 5 in larger worlds. A skip checkpoints its starting point. Legacy Genesis island saves retain their original geography and simpler behavior. New planets use the full model. There is no arbitrary-day rewind or cloud sync.
 - Stored history is bounded to 300 events, 720 trend samples and 12 memories per person. Graphs display the latest 180 samples. Family and afterlife archives can still grow in long runs.
 - The game is an exploratory model with fictional rules. Its results are not empirical forecasts. Hardware GPU and physical phone testing remain outstanding.
 
@@ -126,4 +150,4 @@ The last selected target stays active when a panel closes. With no selection, lo
 - [Model assumptions, scientific references and measurements](docs/Simulation.md)
 - [QA and test instructions](docs/QA.md)
 - [Twenty-project toolkit review](docs/Toolkit.md) and [third-party license notices](public/THIRD_PARTY.txt)
-- [Village](screenshots/village.jpg) · [Inhabitant](screenshots/inhabitant.jpg) · [Command preview](screenshots/forecast.jpg) · [World creation](screenshots/creation.jpg) · [Powers](screenshots/powers.jpg) · [Society](screenshots/society.jpg) · [Mobile](screenshots/mobile.jpg)
+- [Village](screenshots/village.jpg) · [Inhabitant](screenshots/inhabitant.jpg) · [Command preview](screenshots/forecast.jpg) · [World creation](screenshots/creation.jpg) · [Powers](screenshots/powers.jpg) · [Society](screenshots/society.jpg) · [Faith](screenshots/faith.jpg) · [Presence](screenshots/presence.jpg) · [Mobile](screenshots/mobile.jpg)

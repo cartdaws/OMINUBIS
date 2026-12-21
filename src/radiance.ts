@@ -14,28 +14,32 @@ export class Radiance {
       fog: false,
     })
   private shafts = [
-    [0.42, 0.5],
-    [0.95, 0.2],
-    [1.9, 0.09],
+    [0.34, 0.2],
+    [0.8, 0.1],
+    [1.7, 0.045],
   ].map(
     ([radius, opacity]) =>
       new T.Mesh(
         new T.CylinderGeometry(radius * 1.5, radius, 26, 20, 1, true).translate(0, 13, 0),
-        this.glow(0xffe7a6, opacity)
+        this.glow(0xffc46b, opacity)
       )
   )
   private rings = [1.3, 2.1, 3].map(
     (radius, i) =>
       new T.Mesh(
-        new T.TorusGeometry(radius, 0.045, 6, 48).rotateX(Math.PI / 2),
-        this.glow([0xfff6d8, 0xffd27a, 0xffb84f][i], 0.85)
+        new T.TorusGeometry(radius, 0.028, 6, 64).rotateX(Math.PI / 2),
+        this.glow([0xffd98f, 0xffbd5c, 0xff9f3d][i], 0.4)
       )
   )
   private pool = new T.Mesh(
     new T.CircleGeometry(5.5, 40).rotateX(-Math.PI / 2),
-    this.glow(0xffd98a, 0.24)
+    this.glow(0xffa94d, 0.1)
   )
-  private motes = new T.InstancedMesh(new T.BoxGeometry(0.09, 0.09, 0.09), this.glow(0xfff3c8, 0.95), 70)
+  private motes = new T.InstancedMesh(
+    new T.BoxGeometry(0.055, 0.055, 0.055),
+    this.glow(0xffdc9a, 0.8),
+    70
+  )
 
   constructor() {
     this.motes.frustumCulled = false
@@ -49,7 +53,7 @@ export class Radiance {
     const pulse = 1 + 0.06 * Math.sin(time * 1.7)
     this.shafts.forEach((s, i) => {
       s.scale.set(pulse, 1, pulse)
-      s.material.opacity = [0.5, 0.2, 0.09][i] * (1 + 0.5 * darkness)
+      s.material.opacity = [0.2, 0.1, 0.045][i] * (1 + 0.8 * darkness)
     })
     this.rings.forEach((r, i) => {
       r.position.y = 1.5 + i * 1.25 + 0.15 * Math.sin(time * 0.9 + i)

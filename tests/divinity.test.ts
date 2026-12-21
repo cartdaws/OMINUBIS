@@ -326,9 +326,20 @@ test('an avatar has the needs, limits and mortality of any resident', () => {
       .filter((k) => k !== 'focus')
       .sort()
   assert.equal(body.name, 'Ilya Stone')
+  assert.equal(body.creed?.length, axes.length)
   assert.deepEqual(keys(body), keys(w.people[0]))
   assert.ok(!body.immortal && !body.noSleep && !body.partner && !body.life!.bonds.length)
   refuse(w, 'Walk among them')
+  const fresh = copy(),
+    u = fresh.villages[1]
+  assert.match(refuse(fresh, 'Walk among them in Atlantis'), /No town is called Atlantis/)
+  assert.match(refuse(fresh, `Build a road from ${u.name} to Atlantis`), /No town is called Atlantis/)
+  refuse(fresh, 'Walk among them at 900, 10')
+  for (const place of ['in ' + u.name, `at ${u.x}, ${u.z}`]) {
+    const p = plan(fresh, 'Walk among them as Ilya Stone ' + place)
+    assert.ok(p.op?.kind === 'incarnate' && p.op.name === 'Ilya Stone', p.error)
+    assert.ok(worldDistance(fresh, p.op.point, u) < 4)
+  }
   const goal = w.tiles.find(
     (t) =>
       t.h > 0 && Math.abs(worldDistance(w, t, body) - 9) < 1 && !plan(w, 'Walk here', { point: t }).error

@@ -228,7 +228,8 @@ class Architecture {
     b.at(x, DECK, p.z, along ? Math.PI / 2 : 0)
     for (let i = -2; i <= 2; i++) b.box(0, 0, i * 0.2, 0.94, 0.07, 0.17, i % 2 ? 0xb98250 : 0xcb9560)
     for (const i of sign) {
-      b.box(i * 0.44, 0.2, 0, 0.06, 0.06, 1.02, bark)
+      // No rail where another span turns off this side.
+      if (!(along ? joins(0, -i) : joins(i, 0))) b.box(i * 0.44, 0.2, 0, 0.06, 0.06, 1.02, bark)
       for (const j of sign) b.box(i * 0.44, -0.12, j * 0.36, 0.09, 0.62, 0.09, beam)
     }
   }

@@ -1,5 +1,5 @@
 import { gridDistance, nearestVillage } from './civ'
-import { teach } from './doctrine'
+import { creedOf, teach } from './doctrine'
 import type { Context, Power } from './edict'
 import { acquaint, affinity, remember } from './life'
 import { trail } from './migration'
@@ -83,6 +83,7 @@ export function incarnate(w: World, point: Point, name?: string) {
   if (name) p.name = name
   Object.assign(p, { faith: 0, energy: 100, hunger: 10, thought: 'So this is what it is to be tired.' })
   p.memories = []
+  creedOf(w, p)
   remember(w, p, 'Came to ' + v.name + ' as a stranger.')
   w.avatar = { person: p.id, day: w.day, known: {}, wonders: 0 }
   w.tracked = [...new Set([...(w.tracked ?? []), p.id])]

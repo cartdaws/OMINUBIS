@@ -8,6 +8,7 @@ import {
   planetDefaults as defaults,
   copyWorld,
   tile,
+  worldDistance,
   wrap,
   type Config,
   type Point,
@@ -584,12 +585,19 @@ async function act(action: string) {
     case 'road':
     case 'move': {
       close(true)
-      const [v, u] = w.villages
+      // Offer the closest pair of towns, since far ones rarely share a coast.
+      const pairs = w.villages.flatMap((v, i) => w.villages.slice(i + 1).map((u) => [v, u] as const))
+      const gap = (p: (typeof pairs)[number]) => worldDistance(w, p[0], p[1])
+      const pair = pairs.reduce<(typeof pairs)[number] | undefined>(
+        (a, b) => (!a || gap(b) < gap(a) ? b : a),
+        undefined
+      )
       if (a === 'talk') input.value = 'Tell this person: '
       if (a === 'proclaim') input.value = 'Proclaim: '
       if (a === 'utter') input.value = 'Say: '
       if (a === 'move') input.value = 'Move this building to '
-      if (a === 'road') input.value = `Build a road from ${v.name} to ${u?.name ?? ''}`
+      if (a === 'road')
+        input.value = `Build a road from ${pair?.[0].name ?? ''} to ${pair?.[1].name ?? ''}`
       input.focus()
       break
     }

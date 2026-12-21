@@ -8,8 +8,8 @@ Run `npm test` for logic tests and `npm run test:storage` for an isolated browse
 
 1. Increment day, apply weather and update soil, vegetation and fire.
 2. Process individual work, meals, health, age, social decisions, deaths and births.
-3. Update farms, construction and trade. On planets, continue with wages and laws, culture, politics, migration, society, adaptation and territory. Most of these act every ten days.
-4. Expire laws ending that day. A ten-day intervention affects ten complete ticks.
+3. Update farms, construction and trade. On planets, continue with wages and laws, culture, politics, migration, society, doctrine, adaptation and territory. Most of these act every ten days. A visible presence and rumors about the avatar follow.
+4. Expire laws and decrees ending that day. A ten-day intervention affects ten complete ticks.
 5. Every five days, sample population, total stored village food and mean faith.
 
 The history retains its last 720 samples and the chronicle its latest 300 events. Snapshots in IndexedDB are local to the current browser profile and origin. Each write stores a structured clone and a small catalog entry in one transaction. A schema version check rejects incompatible versions. Removing site data deletes local histories. The skip worker runs the same scheduler on a clone and sends progress about every 150 ms. Only the final message carries a changed world. Cancellation by worker termination leaves the source snapshot untouched.
@@ -29,17 +29,17 @@ Run `npm run bench` for generation and simulation measurements. The table record
 
 | Planet grid | Start | Years | Generate ms | Advance ms | ms/day | End | Births | Deaths | Buildings | Final KiB |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-|384×192|0|1|76.6|32|0.267|0|0|0|0|7571|
-|384×192|2|1|63|48|0.402|3|1|0|2|7575|
-|384×192|144|1|86.9|148|1.236|144|0|0|72|7817|
-|384×192|500|1|134.3|602|5.017|506|6|0|223|8434|
-|384×192|1000|1|243.9|1067|8.892|1013|13|0|345|9197|
-|384×192|2000|1|384.2|1659|13.826|2000|0|0|438|10590|
-|512×256|2000|1|495.2|1649|13.744|1857|0|143|468|16329|
-|384×192|2|100|63.7|4649|0.387|1|4|5|5|7636|
-|384×192|144|100|70.6|71022|5.919|1885|2020|279|255|10981|
+|384×192|0|1|106.4|55|0.455|0|0|0|0|7571|
+|384×192|2|1|84.7|68|0.57|3|1|0|2|7576|
+|384×192|144|1|89.3|240|1.996|148|4|0|72|7835|
+|384×192|500|1|165.2|939|7.826|506|6|0|221|8491|
+|384×192|1000|1|279.3|1415|11.791|1009|9|0|347|9308|
+|384×192|2000|1|399.7|2310|19.254|2000|0|0|438|10802|
+|512×256|2000|1|514.4|2339|19.495|1857|0|143|468|16545|
+|384×192|2|100|70.6|5204|0.434|0|4|6|5|7638|
+|384×192|144|100|73.7|78246|6.52|1705|1838|277|273|10824|
 
-A long simulation ran on another core at the same time. In a separate comparison at about 1,360 residents, version 0.3 took 12–14% longer per day than 0.2. Differences among short runs are noisy. The two founders established a settlement during year one. Their descendants lacked unrelated partners and that population eventually died out. Introducing newcomers can help. On the largest grid, one crowded settlement ran out of provisions. See [the branch experiment](QA.md#the-mirren-famine).
+Two other simulations ran on other cores at the same time. In a separate comparison over 15 years of three worlds with 150 to 260 residents, version 0.4 took 25–31% longer per resident per day than 0.3. Differences among short runs are noisy. The two founders established a settlement during year one. Their descendants lacked unrelated partners and that population eventually died out. Introducing newcomers can help. On the largest grid, one crowded settlement ran out of provisions. See [the branch experiment](QA.md#the-mirren-famine).
 
 The current limit is 2,000 living people. Live simulation updates each resident daily. The initial performance budgets for normal speed are 8 ms per day on desktop and 15 ms on mobile. The stress cases exceed those budgets on the test host. Longer skips run on a worker with cancellation. Family and afterlife archives can accumulate beyond the living population cap. The next scaling steps are household and cohort updates with identity-preserving transitions, worker forecasts and direct testing on physical devices.
 
@@ -49,22 +49,47 @@ The current limit is 2,000 living people. Live simulation updates each resident 
 
 | Premise | People | Towns | Food work | Farms | Buildings | Routes | Over water |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| Baseline | 505 | 5.0 | 4% | 33 | 91 | 1.8 | 0 |
-| No hunger | 547 | 4.0 | 0% | 0 | 69 | 0 | 0 |
-| Unlimited food | 510 | 4.3 | 0% | 0 | 67 | 0 | 0 |
-| Double appetite | 451 | 6.3 | 19% | 57 | 116 | 2.8 | 0 |
-| Flight | 530 | 3.5 | 5% | 31 | 84 | 1.3 | 12 |
-| Amphibious | 555 | 6.0 | 6% | 36 | 101 | 2.8 | 11 |
+| Baseline | 519 | 5.0 | 5% | 36 | 95 | 1.8 | 0 |
+| No hunger | 543 | 4.0 | 0% | 0 | 70 | 0 | 0 |
+| Unlimited food | 577 | 4.3 | 0% | 0 | 71 | 0 | 0 |
+| Double appetite | 462 | 6.5 | 15% | 58 | 118 | 2.3 | 0 |
+| Flight | 554 | 4.0 | 6% | 35 | 93 | 0.8 | 7 |
+| Amphibious | 631 | 4.8 | 5% | 47 | 121 | 2.3 | 44 |
+| Little need for company | 504 | 8.3 | 5% | 42 | 122 | 2.8 | 0 |
+| Strong need for company | 521 | 6.3 | 5% | 34 | 92 | 0.8 | 0 |
+| Fed by sunlight | 541 | 4.3 | 1% | 9 | 75 | 0 | 0 |
+| Dependent on water | 325 | 3.3 | 7% | 23 | 69 | 0.3 | 0 |
+| Sleepless | 493 | 4.3 | 5% | 33 | 90 | 0 | 0 |
 
-Food work is the share of sampled adult days spent farming or gathering in the last quarter of the run. In this model hunger is what spreads people out. Without it they stayed in the founding towns and opened no routes. With doubled appetites they founded the most towns.
+Food work is the share of sampled adult days spent farming or gathering in the last quarter of the run. In this model hunger and solitude spread people out. Without hunger they mostly stayed in the founding towns and opened no routes. With doubled appetites, or little need for company, they founded more. Amphibious people settled the seabed and grew the most. People who need water nearby grew the least. Sleepless towns had no reason to shorten the working day, and none did, while 78% of baseline towns had.
 
-**Do towns learn, or just drift?** `npm run placebo` offers six 50-year worlds an institution that does nothing. Towns kept it 0 times in 19 trials. They kept shorter days 31 times in 34, progressive taxes 29 in 38 and longer days 0 in 16. An earlier, looser threshold kept the placebo 6 times in 27, so the bar was raised and then checked on new seeds. The other institutions were kept between 0% and 13% of the time. At this sample size none of them can be told apart from chance.
+**Do towns learn, or just drift?** `npm run placebo -- 30` offers six 30-year worlds an institution that does nothing. Towns kept it once in 16 trials. They kept shorter days 24 times in 25 and progressive taxes 9 in 14, and longer days 0 in 12. Common savings were kept 7 times in 18, which is suggestive. Most others were kept too rarely, or tried too seldom, to tell apart from chance.
 
-**How far to trust this.** Four seeds show direction, not precise size. The same three habits (progressive taxes, shorter days, schools) won under every premise, so differences appear in settlement, work and trade more than in institutions. No war started on its own in these runs. Coefficients are invented, so results describe this model and not real humanity.
+**How far to trust this.** Four seeds show direction, not precise size. The mix of institutions differed about as much between two seeds of one premise as between premises. Only the sleepless worlds stood further from the baseline than from each other by a clear margin. Differences therefore show up in settlement, work and population more reliably than in law. No war started on its own in these runs. Coefficients are invented, so results describe this model and not real humanity.
 
 ### How adaptation works
 
 Every ten days each adult's experience of food, health, rest, shelter, safety, belonging, means and purpose moves toward their present condition. Adults whose worst need is the same form a faction. In open governments the largest faction sets the agenda. Other rulers act on what they lack themselves. A town tries one change at a time for a year. Each adult compares their life with the day it began, with their worst need counting for half. A new institution must win by a clear margin, and a repeal is undone only after clear harm. Towns remember effects by need and discount what neighbors say by how well they understand the language.
+
+### Belief and doctrine
+
+Every adult holds a position between eight pairs of ideas: mercy and severity, sharing and private gain, obedience and freedom, toil and rest, inquiry and mystery, fellowship and solitude, peace and struggle, restraint and celebration. Character sets a starting point and keeps pulling on it.
+
+**Hearing.** A teaching is scored against a vocabulary for each idea. Clear words are heard much as spoken. The vaguer they are, the more a listener fills in from what they lack: the hungry hope to hear of sharing, the exhausted of rest. That table describes minds and is an assumption of the model. It does not say what a society will do, because which needs go unmet depends on the world.
+
+**Congregations.** Faiths begin in towns and gain or lose members by conversation, trust and closeness of belief. Leaders compare the present doctrine with alternatives that please followers, donors or themselves, and shift it when that pays. Written doctrine resists. Rites are repeated when members felt better afterward. When a large enough group stands far enough from its doctrine, it breaks away under a new leader. Followers give the leader coins from their purses. Leaders whose doctrine favors sharing pass part of it to the poorest. No coins appear or vanish.
+
+**Effect on law.** Convictions lean on which institution is proposed and slightly on the vote. Measured experience still decides.
+
+In six 30-year worlds, congregations split, displaced their parents and died out in different orders each time. In two worlds that began with 1,200 people and reached the 2,000-person limit, 40 and 41 faiths shared 16 and 18 towns after 30 years, and the number had been steady since year six. The dissent threshold was set at about twice the usual distance between followers and their doctrine, measured in the first three of those worlds. Followers usually stand about 0.16 from it.
+
+### Presence and the avatar
+
+A presence is seen within nine tiles. Its effect on each witness fades with repetition. The avatar is an ordinary resident who follows your orders between the needs of its body. Witnesses of a wonder suspect it in proportion to what they saw. They repeat it to friends, who believe them according to trust. When a known avatar dies, some of those who knew lose faith and others hold more tightly.
+
+### Decrees
+
+A regional climate decree applies only to cells inside its area. Other timed acts save the values they change. At the end each value is restored only if it still holds what the act set, so a law that people repealed or replaced is left alone.
 
 ### Knowledge, society and land
 
