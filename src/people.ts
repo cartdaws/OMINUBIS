@@ -14,13 +14,16 @@ import {
   type Building,
 } from './model'
 import { localTemperature } from './sim'
+import { diet, marine, mouths, movement, nature, reachable, reserves, type Movement } from './biology'
+import { housing as beds } from './eras'
+import { toolRate } from './society'
 import { adaptations } from './species'
 import {
   affinity,
   beginLife,
   bondFamily,
+  chooseRole,
   practice,
-  preferredRole,
   receiveNews,
   remember,
   socialCircle,
@@ -110,14 +113,15 @@ function make(
   return p
 }
 
-function nearby(w: World, center: Point, radius: number): Point {
+function nearby(w: World, center: Point, radius: number, move?: Movement): Point {
   for (let i = 0; i < 6; i++) {
     const at = {
       x: center.x + (random(w) - 0.5) * radius * 2,
       z: center.z + (random(w) - 0.5) * radius * 2,
     }
     if (w.config.planet) at.x = wrap(at.x, w.config.size)
-    if ((tile(w, at)?.h ?? 0) > 0) return at
+    const t = tile(w, at)
+    if (t && (t.h > 0 || (move?.swim && reachable(move, t)))) return at
   }
   return position(center)
 }
@@ -230,11 +234,10 @@ interface Community {
 
 function community(w: World, v: Village): Community {
   const buildings = w.buildings.filter((b) => b.village === v.id)
-  let housing = 0,
-    fields = 0
+  const housing = beds(v, buildings)
+  let fields = 0
   for (const b of buildings)
     if (b.progress >= 1) {
-      if (b.kind === 'House') housing += v.tech.includes('Masonry') ? 8 : 5
       if (b.kind === 'Farm') fields++
     }
   // Brush and deadfall are renewable background flows. A fire reduces timber gathering.
@@ -260,15 +263,19 @@ function profession(w: World, c: Community, p: Person) {
   if (p.age < workAge) return 'Child'
   if (p.prophet) return 'Prophet'
   if (p.life) {
-    const jobs = ['Forager', 'Woodcutter']
-    if (c.fields) jobs.push('Farmer')
-    if (c.housing < c.residents.length || c.buildings.some((b) => b.progress < 1)) jobs.push('Builder')
+    // Full stores free people from food work. Ordinary towns rarely reach this point.
+    const jobs = ['Woodcutter']
+    if (!w.config.planet || c.foodDays < 30) jobs.push('Forager')
+    if (c.fields && (!w.config.planet || c.foodDays < 24)) jobs.push('Farmer')
+    if (w.config.planet && c.foodDays > 8) jobs.push('Scholar')
+    if (c.housing < c.residents.length || c.buildings.some((b) => b.progress < 1 && !b.ruin))
+      jobs.push('Builder')
     if (c.herbalism) jobs.push('Healer')
     if (p.faith > 0 && c.buildings.some((b) => b.kind === 'Temple' && b.progress >= 1))
       jobs.push('Priest')
     if (c.buildings.some((b) => b.kind === 'Workshop' && b.progress >= 1)) jobs.push('Artisan')
     if (c.foodDays < 2) return 'Forager'
-    return preferredRole(p, jobs, pick(w, jobs))
+    return chooseRole(p, jobs, pick(w, jobs), c.v.society?.returns)
   }
   if (p.trait === 'Devout' && c.buildings.some((b) => b.kind === 'Temple' && b.progress >= 1))
     return 'Priest'
@@ -287,7 +294,7 @@ function seek(w: World, c: Community, p: Person, gather: boolean) {
     const center = gridDistance(w, p, c.v) > 12 ? c.v : p
     let t = tile(w, center)!
     for (let i = 0; i < 5; i++) {
-      const q = tile(w, nearby(w, center, 4))!
+      const q = tile(w, nearby(w, center, 4, movement(w, p)))!
       if (q.food > t.food) t = q
     }
     return position(t)
@@ -295,7 +302,7 @@ function seek(w: World, c: Community, p: Person, gather: boolean) {
   if (c.buildings.length && p.age >= workAge && random(w) < 0.7) {
     const site = c.buildings.find((b) =>
       p.job === 'Builder'
-        ? b.progress < 1
+        ? b.progress < 1 && !b.ruin
         : p.job === 'Artisan'
           ? b.kind === 'Workshop'
           : p.prophet || p.job === 'Priest'
@@ -318,6 +325,8 @@ function work(
   if (p.action === 'Migrating') return
   displace(w, p, obstacles, false)
   const adult = p.age >= workAge
+  // The working day is a local custom. Children keep their own hours.
+  const toil = adult ? (c.v.society?.toil ?? 1) : 1
   if (p.age === workAge || p.prophet || (adult && ((p.id + w.day) % 30 === 0 || p.job === 'Child'))) {
     const role = profession(w, c, p)
     if (p.life && p.job !== role && role === p.life.preference)
@@ -347,7 +356,9 @@ function work(
                 ? 'Healing'
                 : p.job === 'Artisan'
                   ? 'Crafting'
-                  : 'Exploring'
+                  : p.job === 'Scholar'
+                    ? 'Studying'
+                    : 'Exploring'
   if (!p.target || gridDistance(w, p, p.target) < 0.5 || p.action !== nextAction)
     p.target = seek(w, c, p, gather)
   p.action = nextAction
@@ -359,11 +370,11 @@ function work(
     )
     const next = { x: p.x + deltaX(w, p.x, p.target.x) * scale, z: p.z + (p.target.z - p.z) * scale }
     if (w.config.planet) next.x = wrap(next.x, w.config.size)
-    if ((tile(w, next)?.h ?? 0) > 0) Object.assign(p, next)
+    if (reachable(movement(w, p), tile(w, next))) Object.assign(p, next)
     else p.target = undefined
   }
   displace(w, p, obstacles, true)
-  p.energy = sleepless ? 100 : Math.max(0, p.energy - (13 + (gather ? 2 : 0)) * body.energy)
+  p.energy = sleepless ? 100 : Math.max(0, p.energy - (13 + (gather ? 2 : 0)) * body.energy * toil)
   if (!adult) return
 
   const skill = practice(w, p, gather ? 'Forager' : p.job)
@@ -372,7 +383,9 @@ function work(
     (1 + 0.22 * skill) *
     clamp(p.health / 80, 0.15, 1) *
     clamp(p.genes.strength, 0.1, 3) *
-    (p.trait === 'Industrious' ? 1.12 : 1)
+    (p.trait === 'Industrious' ? 1.12 : 1) *
+    toil *
+    toolRate(c.v)
   if (c.v.wood < Math.max(80, c.residents.length * 3)) {
     c.v.wood += c.woodYield * vigor * (p.job === 'Woodcutter' ? 1.35 : 1)
   }
@@ -449,9 +462,15 @@ function physiology(w: World, c: Community, p: Person, ration: number) {
 }
 
 function death(w: World, p: Person, cause: string, ids: Map<number, Person>) {
-  if(p.coins){
-    const home = w.villages.find(v => v.id===p.village)
-    if(home){home.wealth+=p.coins; p.coins=0}
+  if (p.coins) {
+    // Savings pass to the household, then to grown children, then to the town.
+    const heirs = [...(p.partner ? [p.partner] : []), ...(p.life?.children ?? [])]
+      .map((id) => ids.get(id))
+      .filter((q) => q && q.health > 0 && q.village === p.village)
+    const home = w.villages.find((v) => v.id === p.village)
+    if (heirs[0]) heirs[0].coins = (heirs[0].coins ?? 0) + p.coins
+    else if (home) home.wealth += p.coins
+    p.coins = 0
   }
   w.deaths++
   w.dead[p.id] = { name: p.name, parents: p.parents, day: w.day }
@@ -531,7 +550,8 @@ function conversation(w: World, p: Person, q: Person | undefined) {
 
 function social(w: World, c: Community, ids: Map<number, Person>) {
   const residents = c.residents
-  const able = (p: Person) => p.action !== 'Migrating' && !p.frozen && p.health > 55 && p.hunger < 40 && p.age >= adulthood
+  const able = (p: Person) =>
+    p.action !== 'Migrating' && !p.frozen && p.health > 55 && p.hunger < 40 && p.age >= adulthood
   const visit = w.config.planet ? socialCircle(w, residents, ids) : undefined
   const candidates = new Map<number, Person[]>()
   const sizes = new Map<number, number>()
@@ -632,7 +652,7 @@ export function peopleDay(w: World) {
         waterFactor: 0,
         farms: 0,
       }
-    c.foodDays = c.v.food / (c.residents.length || 1)
+    c.foodDays = reserves(c.v.food, mouths(w, c.residents))
     let need = 0
     for (const p of c.residents) {
       if (p.frozen || c.v.frozen) {
@@ -651,7 +671,7 @@ export function peopleDay(w: World) {
       const body = adaptations(w, p)
       work(w, c, p, obstacles, body)
       const intake =
-        (p.age < workAge ? 0.5 : 1) * p.genes.metabolism * body.food * (p.pregnant ? 1.1 : 1)
+        (p.age < workAge ? 0.5 : 1) * p.genes.metabolism * diet(w, p) * (p.pregnant ? 1.1 : 1)
       p.hunger += 20 * intake
       need += appetite(w, p)
     }

@@ -1,6 +1,7 @@
 // Miniatures are built from local-space blocks. Keep permanent structures in one
 // instance buffer, inhabitants in another and only rebuild the former on edits.
 import * as T from 'three'
+import { movement } from './biology'
 import {
   RISE,
   YEAR,
@@ -46,6 +47,13 @@ function imageX(n: number, x: number, center: number) {
   return n ? x + n * Math.round((center - x) / n) : x
 }
 const height = (w: World, p: Point) => (tile(w, p)?.h ?? 0) * RISE
+// Walls and roofs of engineered, industrial and electric towns.
+const eraWalls = [0xd9d2c3, 0xb5614a, 0xe9eef0],
+  eraRoofs = [
+    [0x4c5560, 0x5d6874, 0x6f7b88, 0x8b97a3],
+    [0x3a3432, 0x4a4240, 0x5b514e, 0x716561],
+    [0x2f4a5c, 0x3d6078, 0x4d7893, 0x76a2bb],
+  ]
 const blockHeights = {
   House: 2.15,
   Windmill: 4.75,
@@ -145,7 +153,7 @@ class Blocks {
 
 type Source = { x: number; y: number; z: number; v: number }
 type Vane = Source & { angle: number; turn: number }
-type Walker = { x: number; y: number; z: number; angle: number; stride: number }
+type Walker = { x: number; y: number; z: number; angle: number; stride: number; lift?: number }
 const sign = [-1, 1]
 
 /** Procedural architecture. Local +z is the front door. */
@@ -153,6 +161,7 @@ class Architecture {
   private seed = 1
   private v = 0
   private angle = 0
+  private era = 0
   smoke: Source[] = []
   mills: Vane[] = []
   flocks: Source[] = []
@@ -201,6 +210,7 @@ class Architecture {
   }
   build(w: World, item: Building, x: number) {
     const { z, id, kind, progress } = item
+    this.era = item.era ?? 0
     this.seed = id * 3137 + item.x * 211 + z
     this.v = item.village
     const y = height(w, item)
@@ -212,6 +222,11 @@ class Architecture {
           ? half * (id % 2)
           : 0
     const b = this.b
+    if (item.ruin) {
+      b.at(x, y, z, this.angle)
+      this.rubble()
+      return
+    }
     b.at(x, y, z, this.angle, 1, progress < 1 ? 0.12 + progress * 0.88 : 1)
     switch (kind) {
       case 'House':
@@ -248,6 +263,31 @@ class Architecture {
         b.box(0, 0.7, 1.15 * i, 2.55, 0.07, 0.07, plank, 0.49 * i)
       }
     }
+  }
+  /** Broken walls, fallen beams and moss where a building stood. */
+  private rubble() {
+    const b = this.b,
+      moss = 0x5f7f43
+    b.box(0, 0.08, 0, 1.9, 0.16, 1.9, grey)
+    for (const i of sign)
+      for (const j of sign) {
+        const h = 0.25 + this.random() * 0.75
+        b.box(i * 0.8, h / 2, j * 0.8, 0.24, h, 0.24, rock)
+        b.box(i * 0.8, h + 0.02, j * 0.8, 0.26, 0.05, 0.26, moss)
+        const u = 0.15 + this.random() * 0.4
+        b.box(i * 0.4, u / 2, j * 0.82, 0.62, u, 0.18, rock)
+      }
+    for (let i = 0; i < 6; i++)
+      b.box(
+        this.random() * 1.4 - 0.7,
+        0.2,
+        this.random() * 1.4 - 0.7,
+        0.24,
+        0.16,
+        0.2,
+        i % 2 ? rock : moss
+      )
+    b.box(0.1, 0.32, 0, 1.3, 0.09, 0.1, bark, 0.32)
   }
   /** Gable stepped up in courses, with a highlighted fascia and staggered tiles. */
   private gable(y: number, r: number, d: number, palette: number[], wall: number, n = 7, x = 0, z = 0) {
@@ -314,9 +354,12 @@ class Architecture {
     const b = this.b
     const w = 0.73 + this.random() * 0.18,
       d = 0.76 + this.random() * 0.17,
-      h = workshop ? 1.24 : id % 3 === 0 ? 1.63 : 1.14
-    const wall = [0xffe8b9, 0xf5cb92, 0xfff1cb, 0xf7d490, 0xffdeac][id % 5]
-    const palette = roofColors[workshop ? 3 : Math.floor(this.random() * 3)]
+      h = (workshop ? 1.24 : id % 3 === 0 ? 1.63 : 1.14) + 0.18 * Math.max(0, this.era - 1)
+    const modern = this.era - 2
+    const wall =
+      modern < 0 ? [0xffe8b9, 0xf5cb92, 0xfff1cb, 0xf7d490, 0xffdeac][id % 5] : eraWalls[modern]
+    const roof = Math.floor(this.random() * 3)
+    const palette = modern < 0 ? roofColors[workshop ? 3 : roof] : eraRoofs[modern]
     b.box(0, 0.14, 0, w * 2 + 0.103, 0.3, d * 2 + 0.09, grey)
     b.box(0, h / 2 + 0.1, 0, w * 2, h - 0.2, d * 2, wall)
     for (const j of sign) {
@@ -660,6 +703,34 @@ export class Props {
     for (const i of sign)
       for (const j of sign) b.box(i * 0.117, 0.076, j * 0.176, 0.067, 0.152, 0.07, shadow)
   }
+  /** Carts and boats follow the contact recorded between nearby towns. */
+  private caravans(w: World, n: number, center: Point) {
+    const b = this.live
+    for (const r of w.routes ?? []) {
+      if (w.day - r.day > 40) continue
+      const v = w.villages.find((v) => v.id === r.a),
+        u = w.villages.find((v) => v.id === r.b)
+      if (!v || !u) continue
+      const x = imageX(n, v.x, center.x),
+        dx = imageX(n, u.x, x) - x,
+        dz = u.z - v.z
+      const t = ((this.times.get(v.id) ?? 0) * 0.02 + r.a * 0.37) % 2
+      const u1 = t > 1 ? 2 - t : t
+      const at = { x: x + dx * u1, z: v.z + dz * u1 }
+      if (Math.max(Math.abs(at.x - center.x), Math.abs(at.z - center.z)) > 60) continue
+      const y = height(w, at)
+      b.at(at.x, Math.max(0, y), at.z, Math.atan2(dx, dz) + (t > 1 ? Math.PI : 0))
+      if (y <= 0) {
+        b.box(0, 0.08, 0, 0.42, 0.2, 1.1, cedar)
+        b.box(0, 0.7, 0, 0.05, 1.1, 0.05, bark)
+        b.box(0, 0.8, 0.02, 0.62, 0.62, 0.04, ivory)
+      } else {
+        b.box(0, 0.34, 0, 0.5, 0.24, 0.8, plank)
+        b.box(0, 0.54, 0, 0.42, 0.24, 0.66, ivory)
+        for (const i of sign) for (const j of sign) b.box(i * 0.28, 0.17, j * 0.26, 0.07, 0.3, 0.3, bark)
+      }
+    }
+  }
   private character(w: World, p: Person, targetX: number, dt: number, time: number, selected: boolean) {
     const b = this.live
     const kind = p.species ? w.species?.[p.species - 1] : undefined
@@ -685,7 +756,12 @@ export class Props {
     }
     pose.x += dx * step
     pose.z += dz * step
-    pose.y = height(w, pose)
+    // Flight is only visible in motion. Swimmers sit low in the water.
+    const move = movement(w, p)
+    const ground = height(w, pose)
+    const aloft = move.fly && (d > 0.25 || ground <= 0) ? 1.15 + 0.12 * Math.sin(time * 3 + id) : 0
+    pose.lift = (pose.lift ?? 0) + (aloft - (pose.lift ?? 0)) * (dt === -1 ? 1 : Math.min(1, dt * 3))
+    pose.y = (ground > 0 ? ground : move.fly ? 0 : -0.24) + pose.lift
     const { x, y, z, angle } = pose
     if (!selected && (this.lod < 0.68 || (w.people.length > 600 && this.lod < 1.46))) {
       b.at(x, y, z)
@@ -738,6 +814,10 @@ export class Props {
         b.box(0.167, 0.57, 0.134, 0.089, 0.096, 0.192, grey)
       }
       if (p.action === 'Gathering') b.box(0, 0.29, -0.17, 0.264, 0.231, 0.173, cedar)
+    }
+    if (move.fly) {
+      const beat = pose.lift > 0.2 ? 0.5 * Math.sin(time * 11 + id) : -0.9
+      for (const i of sign) b.box(i * 0.3, 0.4 + 0.1 * beat, -0.14, 0.42, 0.03, 0.24, ivory, i * beat)
     }
     if (p.prophet) {
       for (const i of sign) {
@@ -838,6 +918,7 @@ export class Props {
       this.frustum.setFromProjectionMatrix(this.projection)
     }
     this.visible.clear()
+    if (level > 0.72) this.caravans(w, n, center)
     for (const p of w.people) {
       const x = imageX(n, p.x, center.x)
       const selected = selection?.person === p.id

@@ -11,7 +11,12 @@ import {
   type Building,
 } from './model'
 import type { Context, Power } from './edict'
+import { mouths, reserves } from './biology'
+import { foundational, inquiry, ready } from './eras'
 import { remember } from './life'
+import { relation } from './politics'
+import { intelligible } from './society'
+import { traffic } from './territory'
 
 type Rite = 'Harvest feast' | 'Vigil' | 'Days of prayer' | 'Debate' | 'Craft fair'
 export type Culture = {
@@ -110,10 +115,10 @@ function feast(t: Town) {
   }
 }
 function rite(t: Town, k: Rite) {
-  const { v, people, c } = t
+  const { w, v, people, c } = t
   switch (k) {
     case 'Harvest feast':
-      if (v.food > people.length) feast(t)
+      if (v.food > mouths(w, people)) feast(t)
       break
     case 'Craft fair':
       for (const mentor of people
@@ -150,7 +155,7 @@ function evolve(t: Town) {
     else if (faithful.length > n * 0.25 && dissenters.length > n * 0.25) rite(t, 'Debate')
     else if (faithful.length > n * 0.6 && has(t, 'Temple')) rite(t, 'Days of prayer')
     else if (has(t, 'Workshop') && c.school) rite(t, 'Craft fair')
-    else if (v.food > 15 * n && has(t, 'Farm')) rite(t, 'Harvest feast')
+    else if (v.food > 15 * mouths(w, people) && has(t, 'Farm')) rite(t, 'Harvest feast')
     else if (c.tradition) rite(t, c.tradition)
   } else if (c.tradition) rite(t, c.tradition)
   const preacher = people.find((p) => p.prophet) ?? faithful.find((p) => p.job === 'Priest')
@@ -183,11 +188,14 @@ function study(t: Town) {
   if (!mentor) return
   const interest = people.reduce((s, p) => s + (p.life?.curiosity ?? 0), 0) / n
   const school = c.school ? 1 : 0
+  // Towns where many adults must search for food have fewer hours for study.
+  const leisure = clamp(0.4 + (1.4 * inquiry(people)) / Math.max(1, n * interest), 0.4, 1.6)
   c.study +=
     (0.1 + interest) *
+    leisure *
     (0.5 + school * 0.55 + (knows(t, 'Writing') ? 0.3 : 0)) *
     clamp(v.stability / 70) *
-    clamp(v.food / (5 * n))
+    clamp(reserves(v.food, mouths(t.w, people)) / 5)
   if (c.study < 1) return
   c.study = 1
   const choices: [string, boolean, string][] = [
@@ -216,20 +224,23 @@ function study(t: Town) {
 function share(to: Town, from: Village, subject: string) {
   reveal(to, subject, 'from the people of ' + from.name)
   ++to.c.exchanges
+  traffic(to.w, from, to.v, 1)
 }
 
 function exchange(t: Town, neighbors: Town[]) {
   if (t.c.sealed) return
   for (const source of neighbors) {
-    if (t === source || source.c.sealed) continue
-    const subject = source.v.tech.find((k) => !knows(t, k))
+    // Scholars cannot cross a battle line.
+    if (t === source || source.c.sealed || relation(t.v, source.v) === 'War') continue
+    const subject = source.v.tech.find((k) => !knows(t, k) && ready(t.v, k))
     if (!subject) continue
     const reach = knows(t, 'Cartography') || knows(source, 'Cartography') ? 90 : 38
     const distance = worldDistance(t.w, source.v, t.v)
     if (distance > reach) continue
     const market = has(t, 'Market') && has(source, 'Market')
     const chance =
-      ((market ? 0.26 : 0.08) * (knows(source, 'Printing') ? 1.8 : 1)) / (1 + distance / reach)
+      (((market ? 0.26 : 0.08) * (knows(source, 'Printing') ? 1.8 : 1)) / (1 + distance / reach)) *
+      (0.4 + 0.6 * intelligible(source.v, t.v))
     if (roll(t, 'visit' + source.v.id) < chance) {
       share(t, source.v, subject)
       break
@@ -240,10 +251,10 @@ function exchange(t: Town, neighbors: Town[]) {
 function sustain(t: Town) {
   const { v, c, people } = t
   record(t)
-  const crisis = v.food < 1.5 * people.length || v.stability < 25
+  const crisis = v.food < 1.5 * mouths(t.w, people) || v.stability < 25
   c.strain = Math.max(0, c.strain + (crisis ? 1 : -1))
   if (c.strain >= 6) {
-    const fragile = v.tech.filter((k) => !c.books.includes(k))
+    const fragile = v.tech.filter((k) => !c.books.includes(k) && !foundational(v, k))
     if (fragile.length) {
       const k = fragile[Math.floor(roll(t, 'loss') * fragile.length)]
       lose(t, k)
@@ -448,7 +459,10 @@ export const culturePowers: Power[] = [
     'Welcome visiting scholars',
     1,
     (t) => {
-      const source = neighbor(t, (v) => !v.culture?.sealed && v.tech.some((k) => !knows(t, k)))
+      const source = neighbor(
+        t,
+        (v) => !v.culture?.sealed && v.tech.some((k) => !knows(t, k) && ready(t.v, k))
+      )
       if (!source && !t.c.sealed) return 'No other community can teach a new discovery.'
       return () => {
         t.c.sealed = false
@@ -456,7 +470,7 @@ export const culturePowers: Power[] = [
           share(
             t,
             source,
-            source.tech.find((k) => !knows(t, k))!
+            source.tech.find((k) => !knows(t, k) && ready(t.v, k))!
           )
       }
     },

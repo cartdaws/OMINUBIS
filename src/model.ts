@@ -4,6 +4,10 @@ import type { Culture } from './culture'
 import type { Migration } from './migration'
 import type { Life } from './life'
 import type { Species } from './species'
+import type { Society } from './society'
+import type { Adaptation, Reading } from './adaptation'
+import type { Nature } from './biology'
+import type { Route } from './territory'
 // Serializable deterministic state. One tile is one render unit, +z points south.
 // Day 0 = spring 1, year 1. One compressed year = 120 days.
 export type Point = { x: number; z: number }
@@ -33,6 +37,8 @@ export type Config = {
   population: number
   start: 'wild' | 'village'
   mode: 'free' | 'progression'
+  /** Premises that hold from the first day. */
+  nature?: Partial<Nature>
 }
 // size 48|64|96. water mountains forest 0..1, temperature Celsius, rain multiplier 0..2
 export type Genes = {
@@ -43,7 +49,9 @@ export type Genes = {
   resistance: number
 }
 export type Person = Point & {
-  coins?:number
+  coins?: number
+  /** Lived experience of each need, updated by adaptation.ts. */
+  felt?: Reading
   life?: Life
   species?: number
   id: number
@@ -78,6 +86,10 @@ export type Building = Point & {
   kind: 'House' | 'Farm' | 'Windmill' | 'Temple' | 'Market' | 'Workshop' | 'Well' | 'Tower'
   progress: number
   village: number
+  /** Building style, wear from disuse from 0 to 1, and whether it has collapsed. */
+  era?: number
+  wear?: number
+  ruin?: boolean
 }
 // progress 0..1, building center integer, reserve at least 3 tile spacing
 export type FoodFlow = {
@@ -95,6 +107,8 @@ export type Village = Point & {
   politics?: Politics
   market?: Market
   culture?: Culture
+  society?: Society
+  adaptation?: Adaptation
   flow?: FoodFlow
   id: number
   name: string
@@ -117,6 +131,8 @@ export type Chronicle = { day: number; text: string; kind: EventKind; point?: Po
 export type Rule = { key: 'rain' | 'temperature' | 'oxygen'; before: number; end: number }
 export type World = {
   migration?: Migration
+  nature?: Nature
+  routes?: Route[]
   species?: Species[]
   tracked?: number[]
   config: Config

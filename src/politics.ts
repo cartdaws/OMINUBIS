@@ -1,4 +1,6 @@
 import type { Context, Power } from './edict'
+import { ready } from './eras'
+import { exchangeFee, intelligible } from './society'
 import { clamp, hash, log, worldDistance, YEAR, type World, type Village, type Person } from './model'
 
 // Each treaty is held by the lower village id, never mirrored. The ten-day
@@ -22,6 +24,17 @@ export type Politics = {
   pacifist?: boolean
   assembly?: boolean
 }
+/** Shared with factions and borders, which act on the same treaties and dissent. */
+export const civics = (v: Village) => state(v)
+export const relation = (v: Village, u: Village) => treaty(v, u)?.status ?? 'Neutral'
+export function strain(v: Village, u: Village, amount: number) {
+  const t = contact(v, u)
+  if (t.status === 'Neutral') t.trust = clamp(t.trust - amount, -100, 100)
+}
+export function unsettle(v: Village, amount: number) {
+  const s = state(v)
+  s.dissent = clamp(s.dissent + amount, 0, 100)
+}
 const state = (v: Village): Politics => (v.politics ??= { treaties: {}, term: 0, dissent: 0 })
 const treaty = (v: Village, u: Village) => (v.id < u.id ? v : u).politics?.treaties[Math.max(v.id, u.id)]
 const contact = (v: Village, u: Village): Treaty =>
@@ -33,7 +46,7 @@ const contact = (v: Village, u: Village): Treaty =>
   })
 export function tradeFactor(v: Village, u: Village) {
   const status = treaty(v, u)?.status
-  return status === 'War' ? Infinity : status === 'Alliance' ? 0.7 : 1
+  return status === 'War' ? Infinity : (status === 'Alliance' ? 0.7 : 1) * exchangeFee(v, u)
 }
 const open = (p: Person) => !p.frozen && p.age >= 18 * YEAR
 const electoral = (v: Village) => v.government === 'Council' || v.government === 'Republic'
@@ -208,7 +221,11 @@ function diplomacy(w: World, v: Village, u: Village, a: Person[], b: Person[]) {
   const shared = v.tech.filter((k) => u.tech.includes(k)).length
   const roll = hash(w.config.seed + '/' + v.id + '/' + u.id + '/' + w.day) / 4294967296
   const stress = pressure(v) + pressure(u) + (religiousFriction ? 2.5 : 0)
-  t.trust = clamp(t.trust + 0.6 + shared * 0.18 + (roll - 0.5) * 3 - stress, -100, 100)
+  t.trust = clamp(
+    t.trust + 0.6 + shared * 0.18 + 0.5 * (intelligible(v, u) - 1) + (roll - 0.5) * 3 - stress,
+    -100,
+    100
+  )
   if (t.status === 'Alliance') {
     if (t.trust < 5) agreement(w, v, u, 'Neutral', -10, 'broke their alliance as tensions rose')
     else if (t.elapsed % YEAR === 0) {
@@ -518,10 +535,10 @@ export const politicalPowers: Power[] = [
   pact(
     'Share knowledge with an ally',
     ['Teach an ally'],
-    (t, v, u) => t?.status === 'Alliance' && v.tech.some((k) => !u.tech.includes(k)),
+    (t, v, u) => t?.status === 'Alliance' && v.tech.some((k) => !u.tech.includes(k) && ready(u, k)),
     'Choose an ally missing a local discovery.',
     (w, v, u) => {
-      const idea = v.tech.find((k) => !u.tech.includes(k))!
+      const idea = v.tech.find((k) => !u.tech.includes(k) && ready(u, k))!
       u.tech.push(idea)
       log(w, 'discovery', v.name + ' taught ' + u.name + ' the art of ' + idea + '.', u)
     }

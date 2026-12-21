@@ -1,4 +1,8 @@
-import {tradeFactor} from './politics'
+import { carriers, mouths, nature, reserves } from './biology'
+import { architecture, buildRate, harvestRate, housing, outputRate, priority } from './eras'
+import { tradeFactor } from './politics'
+import { dealRate, millRate } from './society'
+import { traffic } from './territory'
 import { YEAR, clamp, dist, hash, log, random, tile, worldDistance, wrap } from './model'
 import type { Building, Person, Point, Tile, Village, World } from './model'
 import { localTemperature } from './sim'
@@ -269,6 +273,7 @@ function buildLot(w: World, v: Village, kind: Kind, choice: Tile, complete: bool
     village: v.id,
     progress: complete ? 1 : 0,
   }
+  if (architecture(v)) b.era = architecture(v)
   w.buildings.push(b)
   for (let dx = -1; dx <= 1; ++dx)
     for (let dz = -1; dz <= 1; ++dz) {
@@ -381,9 +386,17 @@ export function found(w: World) {
 }
 
 // Opportunities are independent, with knowledge, climate and scarcity opening different paths.
-function research(w: World, v: Village, n: number, sick: number, farms: number, workshop: boolean) {
+function research(
+  w: World,
+  v: Village,
+  n: number,
+  eaters: number,
+  sick: number,
+  farms: number,
+  workshop: boolean
+) {
   const knows = (tech: string) => v.tech.includes(tech)
-  const scarcity = clamp(1 - v.food / (10 * n))
+  const scarcity = clamp(1 - reserves(v.food, eaters) / 10)
   const dryness = clamp(0.6 - (tile(w, v)?.moisture ?? 0))
   const ideas: [string, number, string][] = [
     ['Agriculture', 0.16 + scarcity * 0.4, 'to supplement gathering'],
@@ -397,7 +410,7 @@ function research(w: World, v: Village, n: number, sick: number, farms: number, 
   const learning =
     clamp(0.65 + Math.sqrt(n) * 0.08 + (workshop ? 0.25 : 0), 0.4, 2.5) * (0.5 + v.stability / 150)
   for (const [tech, chance, reason] of ideas)
-    if (!knows(tech) && chance && random(w) < learning * chance) {
+    if (!knows(tech) && chance && random(w) < learning * chance * priority(v, tech)) {
       v.tech.push(tech)
       log(w, 'discovery', v.name + ' discovered ' + tech + ' ' + reason + '.', v)
     }
@@ -439,17 +452,19 @@ function develop(
   w: World,
   v: Village,
   n: number,
+  eaters: number,
   workers: number,
   buildings: Building[],
   count: Record<Kind, number>
 ) {
-  const project = buildings.find((b) => b.progress < 1)
+  const project = buildings.find((b) => b.progress < 1 && !b.ruin)
   if (project && workers) {
     const [wood, stone] = costs[project.kind]
     project.progress = Math.min(
       1,
       project.progress +
-        (Math.sqrt(workers) * 0.66 * (v.tech.includes('Metallurgy') ? 1.5 : 1)) / (wood + stone)
+        (Math.sqrt(workers) * 0.66 * (v.tech.includes('Metallurgy') ? 1.5 : 1) * buildRate(v)) /
+          (wood + stone)
     )
     ++w.structuresVersion
     if (project.progress === 1)
@@ -458,8 +473,12 @@ function develop(
   }
   if (w.day % 4 || !workers) return
   const needs: Kind[] = []
-  const capacity = count.House * (v.tech.includes('Masonry') ? 8 : 5)
-  const targetFarms = Math.ceil(n / (v.food < 4 * n ? 6 : 8))
+  const capacity = housing(v, buildings)
+  // Nobody clears new fields while the stores are full.
+  const targetFarms =
+    w.config.planet && reserves(v.food, eaters) > 24
+      ? 0
+      : Math.ceil(eaters / (v.food < 4 * eaters ? 6 : 8))
   if (!count.House) needs.push('House')
   if (count.Farm < targetFarms && v.tech.includes('Agriculture')) needs.push('Farm')
   if (capacity < n) needs.push('House')
@@ -471,6 +490,16 @@ function develop(
   if (!count.Tower && n >= 40 && v.stability < 55) needs.push('Tower')
   const need = needs.find((k) => v.wood >= costs[k][0] && v.stone >= costs[k][1])
   if (!need || (buildings.length >= 18 && w.day % 20)) return
+  // Rebuilding a collapsed structure saves half the materials.
+  const ruin = buildings.find((b) => b.ruin && b.kind === need)
+  if (ruin) {
+    delete ruin.ruin
+    delete ruin.wear
+    v.wood -= costs[need][0] / 2
+    v.stone -= costs[need][1] / 2
+    ++w.structuresVersion
+    return
+  }
   if (place(w, v, need, v, 16, false)) {
     v.wood -= costs[need][0]
     v.stone -= costs[need][1]
@@ -479,6 +508,7 @@ function develop(
 
 function economy(w: World, v: Village, people: Person[]) {
   const n = people.length
+  const eaters = mouths(w, people)
   let workers = 0,
     sick = 0,
     faith = 0,
@@ -526,7 +556,17 @@ function economy(w: World, v: Village, people: Person[]) {
     }
   const labor = clamp(workers / Math.max(1, 2 * count.Farm))
   const harvest =
-    crops * labor * (count.Windmill ? 1.2 : 1) * (1 + 0.08 * clamp(farmers / Math.max(count.Farm, 1)))
+    crops *
+    labor *
+    harvestRate(v) *
+    millRate(v) *
+    (count.Windmill ? 1.2 : 1) *
+    (1 + 0.08 * clamp(farmers / Math.max(count.Farm, 1)))
+  if (nature(w).abundance) {
+    const gift = Math.max(0, 30 * eaters - v.food)
+    v.food += gift
+    if (v.flow) v.flow.gathered += gift
+  }
   const stored = n * (24 + (count.Market ? 12 : 0))
   v.food += harvest
   const spoiled = v.food * 0.006 + Math.max(0, v.food - stored) * 0.08
@@ -537,13 +577,14 @@ function economy(w: World, v: Village, people: Person[]) {
   }
   if (v.stone < n * 3 + 15) v.stone += Math.sqrt(workers) * (0.06 + w.config.mountains * 0.1)
   // Price tracks the stock-to-use ratio. Wealth is a shared local purse, also spent in trade.
-  v.price += 0.16 * (clamp((12 * n) / (v.food + n), 0.3, 10) - v.price)
+  v.price += 0.16 * (clamp((12 * eaters) / (v.food + eaters || 1), 0.3, 10) - v.price)
   if (count.Market)
     v.wealth +=
       Math.min(workers, 8 * count.Market) *
       (0.04 + 0.025 * count.Workshop + 0.015 * clamp(artisans / 2)) *
-      clamp(v.food / (12 * n))
-  const homes = count.House * (v.tech.includes('Masonry') ? 8 : 5)
+      outputRate(v) *
+      clamp(reserves(v.food, eaters) / 12)
+  const homes = housing(v, buildings)
   const content =
     68 +
     20 * clamp(homes / n) -
@@ -554,24 +595,28 @@ function economy(w: World, v: Village, people: Person[]) {
     (v.government === 'Temple rule' ? (faith / n) * 0.12 : 0)
   v.stability = clamp(v.stability + 0.05 * (content - v.stability), 0, 100)
   if (w.day % 10 === 0 && workers) {
-    research(w, v, n, sick / n, count.Farm, !!count.Workshop)
+    research(w, v, n, eaters, sick / n, count.Farm, !!count.Workshop)
     govern(w, v, people, !!count.Temple, faith / n)
   }
-  develop(w, v, n, workers + builders, buildings, count)
+  develop(w, v, n, eaters, workers + builders, buildings, count)
 }
 
 // Exchange between hungry and well-stocked neighbors. Difficult terrain raises transport costs.
 function trade(w: World, groups: Map<Village, Person[]>) {
   for (const [buyer, people] of groups) {
-    if (buyer.market?.embargo || buyer.food > 7 * people.length || buyer.wealth < 1) continue
+    const need = mouths(w, people)
+    if (buyer.market?.embargo || buyer.food > 7 * need || buyer.wealth < 1) continue
     for (const [seller, workers] of groups) {
+      const keep = mouths(w, workers)
       if (
-        seller === buyer || seller.market?.embargo ||
-        seller.food < 18 * workers.length ||
+        seller === buyer ||
+        seller.market?.embargo ||
+        seller.food < 18 * keep ||
         !w.buildings.some((b) => b.kind === 'Market' && b.progress === 1 && b.village === seller.id)
       )
         continue
       const steps = Math.ceil(worldDistance(w, buyer, seller))
+      const ease = carriers(w, workers)
       let cost = 1
       for (let i = 1; i < steps; ++i) {
         const f = i / steps
@@ -579,18 +624,20 @@ function trade(w: World, groups: Map<Village, Person[]>) {
           x: buyer.x + deltaX(w, buyer.x, seller.x) * f,
           z: buyer.z + (seller.z - buyer.z) * f,
         })!
-        cost += 0.01 + Math.max(0, t.h - 3) * 0.025 + (t.h < 1 ? 0.15 : 0)
+        cost +=
+          0.01 + Math.max(0, t.h - 3) * 0.025 * (1 - ease.air) + (t.h < 1 ? 0.15 * (1 - ease.sea) : 0)
       }
-      const unit = (1+(cost-1)*(buyer.market?.caravans || seller.market?.caravans ? 0.5:1))*seller.price*tradeFactor(buyer,seller)
+      const haul =
+        (cost - 1) * (buyer.market?.caravans || seller.market?.caravans ? 0.5 : 1) * dealRate(seller)
+      const unit = (1 + haul) * seller.price * tradeFactor(buyer, seller)
       if (unit >= buyer.price) continue
-      const amount = Math.floor(
-        Math.min(seller.food - 14 * workers.length, buyer.wealth / unit, 5 * people.length)
-      )
+      const amount = Math.floor(Math.min(seller.food - 14 * keep, buyer.wealth / unit, 5 * need))
       if (amount <= 0) continue
       seller.food -= amount
       buyer.food += amount
       if (seller.flow) seller.flow.trade -= amount
       if (buyer.flow) buyer.flow.trade += amount
+      traffic(w, seller, buyer, amount)
       seller.wealth += unit * amount
       buyer.wealth -= unit * amount
       log(w, 'society', seller.name + ' sold ' + amount + ' rations to ' + buyer.name + '.', buyer)

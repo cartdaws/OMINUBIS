@@ -12,6 +12,10 @@ export type Species = {
   speed: number
   sleep: number
   stature: number
+  /** Optional departures from ordinary human needs and movement. */
+  appetite?: number
+  flight?: boolean
+  amphibious?: boolean
 }
 
 export const human: Species = {
@@ -94,6 +98,8 @@ export function design(w: World, s: Species, count: number, point: Point): strin
     return 'Choose a six-digit hex color such as #81c9a4.'
   const { comfort, speed, sleep, stature } = s
   const values = { ...s.genes, comfort, speed, sleep, stature }
+  const { appetite = 1 } = s
+  if (!Number.isFinite(appetite) || appetite < 0 || appetite > 3) return 'Set appetite between 0 and 3.'
   for (const trait of traits) {
     const [min, max] = speciesRanges[trait]
     const value = values[trait]

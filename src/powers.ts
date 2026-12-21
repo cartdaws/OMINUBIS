@@ -1,37 +1,114 @@
-import type { Power, Context } from './edict'
-import {earthPowers} from './earthPowers'
-import {fatePowers} from './fatePowers'
-import {politicalPowers} from './politics'
-import {marketPowers} from './markets'
-import {culturePowers} from './culture'
-import {migrationPowers} from './migration'
+import { naturePowers } from './biology'
+import { culturePowers } from './culture'
+import { earthPowers } from './earthPowers'
+import type { Context, Power } from './edict'
+import { fatePowers } from './fatePowers'
+import { marketPowers } from './markets'
+import { migrationPowers } from './migration'
+import { politicalPowers } from './politics'
+import { societyPowers } from './society'
+import { territoryPowers } from './territory'
 
-export const domains = {
-  Nature: earthPowers,
-  People: fatePowers,
-  Politics: politicalPowers,
-  Markets: marketPowers,
-  Culture: culturePowers,
-  Migration: migrationPowers
+export type Domain =
+  | 'Nature'
+  | 'People'
+  | 'Politics'
+  | 'Markets'
+  | 'Culture'
+  | 'Migration'
+  | 'Society'
+  | 'Territory'
+  | 'Biology'
+
+// Modules in the simulation import one another. Collect their powers on first
+// use, after every module has finished loading.
+let index: { domains: Record<Domain, Power[]>; words: Map<string, Power>; owner: Map<Power, Domain> }
+const normalize = (s: string) =>
+  s
+    .toLowerCase()
+    .trim()
+    .replace(/[.!?]+$/, '')
+    .replace(/\s+/g, ' ')
+function build() {
+  if (index) return index
+  const domains: Record<Domain, Power[]> = {
+    Nature: earthPowers,
+    People: fatePowers,
+    Politics: politicalPowers,
+    Markets: marketPowers,
+    Culture: culturePowers,
+    Migration: migrationPowers,
+    Society: societyPowers,
+    Territory: territoryPowers,
+    Biology: naturePowers,
+  }
+  const words = new Map<string, Power>()
+  const owner = new Map<Power, Domain>()
+  for (const [domain, list] of Object.entries(domains))
+    for (const power of list) {
+      owner.set(power, domain as Domain)
+      for (const phrase of [power.phrase, ...(power.aliases ?? [])]) {
+        const key = normalize(phrase)
+        if (words.has(key) && words.get(key) !== power) throw new Error('Ambiguous power ' + key)
+        words.set(key, power)
+      }
+    }
+  return (index = { domains, words, owner })
 }
-export const powers = Object.values(domains).flat()
-const vocabulary = new Map<string,Power>()
-const normalize = (s:string) => s.toLowerCase().trim().replace(/[.!?]+$/, '').replace(/\s+/g,' ')
-for (const power of powers) {
- for (const phrase of [power.phrase,...power.aliases??[]]){
-  const key=normalize(phrase)
-  if(vocabulary.has(key)&&vocabulary.get(key)!==power)throw Error('Ambiguous power '+key)
-  vocabulary.set(key,power)
- }
+export const domains = () => build().domains
+export const powers = () => Object.values(domains()).flat()
+export const domainOf = (power: Power) => build().owner.get(power)!
+
+export function lookup(s: string) {
+  const { words } = build()
+  const key = normalize(s)
+  return words.get(key) ?? words.get(key + ' here')
 }
-export function lookup(s:string){
- const key=normalize(s)
- return vocabulary.get(key) ?? vocabulary.get(key+' here')
+export function validate(power: Power, ctx: Context, rank: number) {
+  if (rank < power.level) return 'Power requires level ' + power.level + '.'
+  if (power.scope === 'person' && !ctx.person) return 'Select a living person on the map first.'
+  if (power.scope === 'building' && !ctx.building) return 'Select a building first.'
+  if (!ctx.w.config.planet && !['Nature', 'People'].includes(domainOf(power)))
+    return 'Create a planetary world to use this power.'
+  return power.check(ctx)
 }
-export function validate(power:Power,ctx:Context,rank:number){
- if(rank<power.level)return 'Power requires level '+power.level+'.'
- if(power.scope==='person'&&!ctx.person)return 'Select a living person on the map first.'
- if(power.scope==='building'&&!ctx.building)return 'Select a building first.'
- if(!ctx.w.config.planet && !['Nature','People'].some(k=>domains[k as keyof typeof domains].includes(power)))return 'Create a planetary world to use this power.'
- return power.check(ctx)
+
+/** Shown before a forecast. The forecast itself reports what actually follows. */
+export const about: Record<Domain, { systems: string[]; risks: string }> = {
+  Nature: {
+    systems: ['Land', 'Water', 'Food'],
+    risks: 'Homes and roads are spared, but nearby food, timber and travel routes can change.',
+  },
+  People: {
+    systems: ['Body', 'Mind', 'Relationships'],
+    risks: 'One life changes directly. Friends, family and coworkers respond in their own way.',
+  },
+  Politics: {
+    systems: ['Government', 'Diplomacy', 'Dissent'],
+    risks: 'Residents can still vote, protest or revolt. Neighbors may answer in kind.',
+  },
+  Markets: {
+    systems: ['Wages', 'Treasury', 'Prices'],
+    risks: 'Every payment comes from somebody. Residents may later put this law on trial and drop it.',
+  },
+  Culture: {
+    systems: ['Knowledge', 'Belief', 'Customs'],
+    risks: 'Ideas spread through contact and can be lost in hard times.',
+  },
+  Migration: {
+    systems: ['Households', 'Travel', 'Settlement'],
+    risks: 'Travelers carry a share of the stores and can be cut off on the way.',
+  },
+  Society: {
+    systems: ['Technology', 'Business', 'Language'],
+    risks: 'New tools consume materials, and private wealth can concentrate.',
+  },
+  Territory: {
+    systems: ['Borders', 'Buildings', 'Rivalry'],
+    risks: 'Larger claims overlap with neighbors and can strain relations.',
+  },
+  Biology: {
+    systems: ['Needs', 'Movement', 'Every society'],
+    risks: 'This changes what bodies need or can do. How societies respond is not scripted.',
+  },
 }

@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { clamp, type World, type Point, type Selection } from './model'
-import { makeSurface, recolor, globeMaterial, starField, clouds } from './globeArt'
+import { relation } from './politics'
+import { makeSurface, normal, recolor, globeMaterial, starField, clouds } from './globeArt'
 import type { Overlay } from './terrain'
 
 import { Flight, ramp, type Pixel } from './flight'
@@ -29,6 +30,8 @@ export class Orbit {
   }`,
     })
   )
+  private links = new T.Group()
+  private linked = ''
   private world?: World
   readonly path = new Flight()
   private sky?: T.Texture
@@ -51,7 +54,7 @@ export class Orbit {
     this.view.position.z = 4
     this.atmosphere.position.z = -1.2
     this.shell.renderOrder = -2
-    this.sphere.add(this.shell)
+    this.sphere.add(this.shell, this.links)
     this.stage.add(this.sphere, this.sun, new T.AmbientLight(0xd2e3ff, 1.4), this.atmosphere)
     const pointer = (ev: MouseEvent): Pixel => {
       const r = canvas.getBoundingClientRect()
@@ -142,7 +145,7 @@ export class Orbit {
     this.pointers.clear()
     this.enabled = !!w.config.planet
     this.world = w
-    this.last = this.lastRender = ''
+    this.last = this.lastRender = this.linked = ''
     if (this.banks) {
       this.sphere.remove(this.banks)
       this.banks.geometry.dispose()
@@ -158,6 +161,44 @@ export class Orbit {
     this.banks.renderOrder = -1
     this.sphere.add(this.banks)
   }
+  /** Arcs between towns in contact. Gold carries trade and people, red is war. */
+  private connect(w: World) {
+    const pairs = new Map<string, { a: number; b: number; war: boolean }>()
+    for (const r of w.routes ?? []) pairs.set(r.a + '/' + r.b, { a: r.a, b: r.b, war: false })
+    for (const v of w.villages)
+      for (const u of w.villages)
+        if (v.id < u.id && relation(v, u) === 'War')
+          pairs.set(v.id + '/' + u.id, { a: v.id, b: u.id, war: true })
+    const key = [...pairs].map(([k, p]) => k + p.war).join()
+    if (key === this.linked) return
+    this.linked = key
+    for (const old of this.links.children as T.Mesh<T.BufferGeometry, T.Material>[]) {
+      old.geometry.dispose()
+      old.material.dispose()
+    }
+    this.links.clear()
+    for (const { a, b, war } of pairs.values()) {
+      const v = w.villages.find((x) => x.id === a),
+        u = w.villages.find((x) => x.id === b)
+      if (!v || !u) continue
+      const from = normal(v.x, v.z, w.config.size),
+        to = normal(u.x, u.z, w.config.size)
+      const lift = 0.03 + 0.1 * from.angleTo(to)
+      const points = Array.from({ length: 25 }, (_, i) =>
+        from
+          .clone()
+          .lerp(to, i / 24)
+          .normalize()
+          .multiplyScalar(1.02 + lift * Math.sin((Math.PI * i) / 24))
+      )
+      this.links.add(
+        new T.Mesh(
+          new T.TubeGeometry(new T.CatmullRomCurve3(points), 32, 0.0048, 6),
+          new T.MeshBasicMaterial({ color: war ? 0xff5a45 : 0xffd98a, transparent: true, opacity: 0.85 })
+        )
+      )
+    }
+  }
   render(w: World, render: T.WebGLRenderer, clock: number, overlay: Overlay, night: boolean) {
     const f = this.path
     const { width, height, latitude, longitude, radius, detail, flatten } = f
@@ -167,7 +208,9 @@ export class Orbit {
       overlay,
       Math.floor(w.day / (overlay === 'none' ? 12 : 4)),
     ].join('/')
+    this.connect(w)
     const frameKey = [
+      this.linked,
       width,
       height,
       key,
@@ -180,6 +223,7 @@ export class Orbit {
     ].join('/')
     if (!detail && frameKey === this.lastRender) return
     this.lastRender = frameKey
+    this.links.visible = flatten < 0.02
     if (this.last !== key) {
       if (!this.last || !recolor(w, this.shell.geometry, overlay)) {
         this.shell.geometry.dispose()

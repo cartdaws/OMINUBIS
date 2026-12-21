@@ -24,6 +24,7 @@ const ambitions: Record<string, string> = {
   Builder: 'Give every family a home',
   Woodcutter: 'Stock the village with timber',
   Priest: 'Bring neighbors together in prayer',
+  Scholar: 'Understand how the world works',
   Healer: 'Learn to heal the sick',
   Artisan: 'Master a craft and teach others',
 }
@@ -40,7 +41,9 @@ export function beginLife(w: World, p: Person): Life {
       : empathy > 0.78
         ? 'Healer'
         : curiosity > 0.76
-          ? 'Artisan'
+          ? w.config.planet && sample('study') < 0.5
+            ? 'Scholar'
+            : 'Artisan'
           : p.trait === 'Industrious'
             ? 'Builder'
             : ['Farmer', 'Woodcutter', 'Forager', 'Builder'][Math.floor(sample('work') * 4)]
@@ -173,6 +176,25 @@ export function preferredRole(p: Person, available: string[], fallback: string) 
   for (const job of available)
     if ((life.skills[job] ?? 0) > Math.max(0.2, life.skills[result] ?? 0)) result = job
   return result
+}
+
+/** Weigh personal calling and skill against how each occupation has gone for neighbors. */
+export function chooseRole(
+  p: Person,
+  jobs: string[],
+  fallback: string,
+  returns?: Record<string, number>
+) {
+  if (!returns || !p.life) return preferredRole(p, jobs, fallback)
+  const known = jobs.filter((job) => returns[job] !== undefined)
+  const mean = known.reduce((sum, job) => sum + returns[job], 0) / (known.length || 1)
+  const appeal = (job: string) =>
+    (job === p.life!.preference ? 0.35 : 0) +
+    0.3 * (p.life!.skills[job] ?? 0) +
+    (job === fallback ? 0.1 : 0) +
+    (job === 'Scholar' ? 0.25 * p.life!.curiosity : 0) +
+    1.5 * ((returns[job] ?? mean) - mean)
+  return jobs.reduce((a, b) => (appeal(b) > appeal(a) ? b : a), fallback)
 }
 
 const available = (p: Person) =>

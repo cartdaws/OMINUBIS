@@ -14,6 +14,7 @@ import {
   eventIcons,
 } from './ui'
 import { details } from './lineage'
+import { styles } from './eras'
 import { foodFactor, speciesOf } from './species'
 import {
   coordinates,
@@ -25,9 +26,20 @@ import {
   type Village,
   type Person,
 } from './model'
+import { natural } from './biology'
 import { localTemperature } from './sim'
-import { examples, progression } from './divine'
+import { progression } from './divine'
 import type { SaveInfo } from './storage'
+import {
+  circumstances,
+  civilizations,
+  lawsOfNature,
+  powerTabs,
+  report,
+  tabs,
+  type Page,
+  type TownTab,
+} from './civilizationUI'
 
 const names = ['Amarune', 'Thalassa', 'Caelum', 'Nivara', 'Solenne', 'Eryndor', 'Aster', 'Galene']
 export function fresh() {
@@ -35,6 +47,22 @@ export function fresh() {
     name: names[Math.floor(Math.random() * names.length)],
     seed: Math.random().toString(36).slice(2, 10),
   }
+}
+/** Starting biology. Societies are left to work out what it means for them. */
+function premises(c: Config) {
+  const n = { ...natural, ...c.nature }
+  const check = (k: string, label: string, on: boolean) =>
+    `<label class="check"><input type="checkbox" name="${k}" ${on ? 'checked' : ''}>${label}</label>`
+  return `<h3>Human nature</h3><div class="duo"><label>Appetite<select name="appetite">${[
+    [1, 'Natural'],
+    [0, 'No need to eat'],
+    [0.5, 'Half'],
+    [2, 'Double'],
+  ]
+    .map(([v, name]) => `<option value="${v}" ${v === n.appetite ? 'selected' : ''}>${name}</option>`)
+    .join(
+      ''
+    )}</select></label><div class="checks">${check('abundance', 'Unlimited food', n.abundance)}${check('flight', 'Natural flight', n.flight)}${check('amphibious', 'Amphibious life', n.amphibious)}</div></div>`
 }
 export function genesis(c: Config) {
   function range(
@@ -59,6 +87,7 @@ export function genesis(c: Config) {
  <div class="duo"><label>Planet grid<select name="size">${[256, 384, 512].map((v, i) => `<option value="${v}" ${c.size === v ? 'selected' : ''}>${['Small', 'Medium', 'Large'][i]} · ${v} × ${v / 2}</option>`).join('')}</select></label>
  <label>Godhood<select name="mode"><option value="free">Unlimited</option><option value="progression" ${c.mode === 'progression' ? 'selected' : ''}>Progression</option></select></label></div>
  <h3>Land & climate</h3><div class="duo">${range('water', 'Ocean target', 15, 80, 1, 100, '%')}${range('mountains', 'Mountains', 0, 100, 1, 100, '%')}${range('forest', 'Forest density', 0, 100, 1, 100, '%')}${range('temperature', 'Temperature', -10, 40, 1, 1, '°C')}${range('rain', 'Rainfall', 0, 200, 5, 100, '%')}${range('oxygen', 'Oxygen', 10, 45, 1, 1, '%')}</div>
+ ${premises(c)}
  <p>Progression unlocks powers at one and five births. Unlimited grants all powers immediately.</p>
  <div class="actions">${btn('worlds', 'Back', 'ChevronLeft', 'chip')}<button class="gold">${icon('Sparkles')}Create world</button></div></form>`
   )
@@ -92,12 +121,19 @@ export function overview(w: World, metric: 'population' | 'food' | 'faith') {
     row('Mean divine opinion', num(faith(w)) + ' (−100 to 100)') +
     row('Afterlife', w.afterlife ? 'Open' : 'Closed') +
     row('Souls preserved', w.souls.length) +
-    '<h3>Settlements</h3>' +
-    w.villages
-      .map((v) =>
-        btn('village:' + v.id, v.name + ' · ' + residents(w, v.id).length + ' people', 'House', 'line')
-      )
-      .join('') +
+    (civilizations(w) ||
+      '<h3>Settlements</h3>' +
+        w.villages
+          .map((v) =>
+            btn(
+              'village:' + v.id,
+              v.name + ' · ' + residents(w, v.id).length + ' people',
+              'House',
+              'line'
+            )
+          )
+          .join('')) +
+    lawsOfNature(w) +
     '<h3>Environment</h3>' +
     row(
       w.config.planet ? 'Climate baseline' : 'Lowland temperature',
@@ -190,7 +226,7 @@ function foodReport(v: Village) {
       : '<p>No productive farms. Residents rely on gathered food, trade and existing stores.</p>')
   )
 }
-export function inspect(w: World, s: Selection, following: boolean) {
+export function inspect(w: World, s: Selection, following: boolean, tab: TownTab = 'Overview') {
   const p = w.people.find((a) => a.id === s.person),
     b = w.buildings.find((a) => a.id === s.building),
     v = w.villages.find((a) => a.id === (s.village ?? b?.village ?? p?.village))
@@ -214,6 +250,7 @@ export function inspect(w: World, s: Selection, following: boolean) {
       (p.immortal || w.immortal ? row('Mortality', 'Immortal') : '') +
       (p.pregnant ? row('Child due in', p.pregnant - w.day + ' days') : '') +
       `<div class="flex">${command('Bless this person', 'Bless', 'Heart')}${command((p.frozen ? 'Unfreeze' : 'Freeze') + ' this person', p.frozen ? 'Unfreeze' : 'Freeze', 'Snowflake')}${command('Make this person a prophet', 'Prophet', 'Sun')}</div>` +
+      circumstances(w, p) +
       details(w, p) +
       '<h3>Family</h3>' +
       (p.partner ? '<p>Partner</p>' + personLink(w, p.partner) : '<p>No current partner</p>') +
@@ -250,15 +287,20 @@ export function inspect(w: World, s: Selection, following: boolean) {
   if (b && v)
     return (
       title(b.kind, 'House') +
-      row('Completion', pct(b.progress)) +
+      (b.ruin ? row('Condition', 'Ruin') : row('Completion', pct(b.progress))) +
+      (w.config.planet && b.kind !== 'Farm' && !b.ruin ? row('Style', styles[b.era ?? 0]) : '') +
+      (b.wear && !b.ruin ? row('Wear', pct(b.wear)) : '') +
       row('Location', b.x + ', ' + b.z) +
       btn('village:' + v.id, v.name, 'House', 'line') +
       btn('focus', 'Look closer', 'Target', 'line')
     )
   if (v) {
     const pop = residents(w, v.id)
+    if (w.config.planet && tab !== 'Overview')
+      return title(v.name, 'Landmark') + tabs(tab) + report(w, v, tab)
     return (
       title(v.name, 'Landmark') +
+      (w.config.planet ? tabs(tab) : '') +
       (w.config.planet ? row('Location', coordinates(w, v)) : '') +
       row('Residents', pop.length) +
       row('Government', v.government) +
@@ -276,7 +318,7 @@ export function inspect(w: World, s: Selection, following: boolean) {
         .map((a) =>
           btn(
             'building:' + a.id,
-            a.kind + (a.progress < 1 ? ' · ' + pct(a.progress) : ''),
+            a.kind + (a.ruin ? ' · Ruin' : a.progress < 1 ? ' · ' + pct(a.progress) : ''),
             'House',
             'chip'
           )
@@ -310,18 +352,21 @@ export function inspect(w: World, s: Selection, following: boolean) {
     `<div class="flex">${btn('focus', 'Explore surface', 'Target', 'chip')}${btn('build', 'Build', 'Hammer', 'chip')}${command('Spawn two humans', 'Create life', 'Users')}${btn('species', 'Species', 'Dna', 'chip')}${command('Create a mountain here', 'Raise mountain', 'Mountain')}${command('Plant a forest here', 'Plant forest', 'TreePine')}</div>`
   )
 }
-export function powers(w: World, build = false) {
+export function powers(w: World, build = false, page: Page = 'Essentials') {
   const rank = progression(w)
   return (
     (build ? title('Divine architect', 'Hammer') : title('Divine powers', 'Sparkles')) +
-    `<p class="accent">${w.config.mode === 'progression' ? 'Level ' + rank.level + ' · ' : ''}${e(rank.next)}</p><p>Select land or a person on the map first. Local commands use the view center unless you choose a target. On an empty globe they use the founding site.</p>` +
+    `<p class="accent">${w.config.mode === 'progression' ? 'Level ' + rank.level + ' · ' : ''}${e(rank.next)}</p><p>Powers act on what you have selected, or on the view center. Every power is forecast before you confirm it.</p>` +
     (build
       ? ['House', 'Farm', 'Windmill', 'Market', 'Workshop', 'Temple', 'Well', 'Tower']
           .map((k) => btn('cmd:Build a ' + k.toLowerCase() + ' here', k, 'House', 'line'))
           .join('')
-      : btn('species', 'Create a species', 'Sprout', 'line') +
-        btn('genetics', 'Genetic engineering', 'Dna', 'line') +
-        examples.map((x) => btn('cmd:' + x, x, 'Sparkles', 'line')).join(''))
+      : powerTabs(page) +
+        '<div class="flex">' +
+        btn('species', 'Create a species', 'Sprout', 'chip') +
+        btn('genetics', 'Edit genes', 'Dna', 'chip') +
+        '</div>' +
+        `<div class="search">${icon('Search')}<input id="search" placeholder="Search all powers" aria-label="Search all powers"></div><div id="results"></div>`)
   )
 }
 export function genetics(w: World, p?: Person) {

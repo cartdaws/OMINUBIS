@@ -1,7 +1,11 @@
-import {politicsDay} from './politics'
-import {marketsDay} from './markets'
-import {cultureDay} from './culture'
-import {migrationDay} from './migration'
+import { politicsDay } from './politics'
+import { marketsDay } from './markets'
+import { cultureDay } from './culture'
+import { migrationDay } from './migration'
+import { societyDay } from './society'
+import { territoryDay } from './territory'
+import { adaptationDay } from './adaptation'
+import { marine, natural } from './biology'
 import { YEAR, clamp, hash, log, random, tile, type Config, type Tile, type World } from './model'
 import { generate } from './world'
 import { avoidBuildings, spawn, peopleDay } from './people'
@@ -36,6 +40,7 @@ export function createWorld(config: Config): World {
     births: 0,
     deaths: 0,
   }
+  if (config.nature) w.nature = { ...natural, ...config.nature }
   generate(w)
   log(w, 'nature', `${config.name} came into being.`, w.villages[0])
   if (config.population > 0) {
@@ -138,6 +143,7 @@ function waterRegions(w: World, map: WeatherMap, list: number[], days: number) {
     tiles,
     config: { size: n },
   } = w
+  const sea = marine(w)
   for (const origin of list) {
     const roll = weatherRoll(map.seed, w.day, origin)
     const row0 = Math.floor(origin / n)
@@ -146,7 +152,11 @@ function waterRegions(w: World, map: WeatherMap, list: number[], days: number) {
       const air = map.seaLevel[z]
       for (let i = offset; i < offset + REGION; i++) {
         const t = tiles[i]
-        if (t.h < 1) continue
+        if (t.h < 1) {
+          // Kelp and shellfish only matter to bodies that can gather them.
+          if (sea) t.food = Math.min(60, t.food + 0.5 * days)
+          continue
+        }
         const temp = air - 0.9 * (t.h - 1)
         const chance = wetChance(t, w.rain)
         const wet = w.rain > 0 && (w.raining || roll < chance)
@@ -293,9 +303,13 @@ export function advance(w: World, days: number) {
         cultureDay(w)
         politicsDay(w)
         migrationDay(w)
+        societyDay(w)
+        adaptationDay(w)
       }
       if (!w.people.length) log(w, 'society', 'The last inhabitant has died.', w.villages[0])
     }
+    // Abandoned places keep decaying after the last resident is gone.
+    territoryDay(w)
     for (let j = w.rules.length - 1; j >= 0; --j) {
       const r = w.rules[j]
       if (w.day < r.end) continue

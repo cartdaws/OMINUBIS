@@ -1,4 +1,4 @@
-# OMINUBIS · Life 0.2
+# OMINUBIS · Civilization 0.3
 
 *Every decision creates a different history.*
 
@@ -45,6 +45,19 @@ npm run preview -- --host 127.0.0.1 --port 3000 --strictPort
 
 ## First experiments
 
+### Change human nature
+
+1. Choose **New world** and find **Human nature**. Remove the need to eat, make food unlimited, or grant flight or amphibious life. You can also change these during play under **World → Laws of nature**, or give them to one species in the species editor.
+2. Advance a few decades. Open a town and choose **Society** to see what residents lack, which factions formed, what is on trial and what the town has learned. **Economy**, **Politics** and **Culture** show the rest.
+3. To compare premises without the interface, run identical worlds side by side:
+
+```sh
+npm run lab -- --years 60 --seeds 4
+npm run lab -- --years 100 --seeds 3 --only baseline,flight
+```
+
+No rule says how people should react. Use several seeds, since a single history can turn on luck. See [what the model found and how far to trust it](docs/Simulation.md#experiments-with-human-nature).
+
 ### Explore a whole planet
 
 Drag to rotate. Tap a village label to land, or choose a tile and select **Explore surface**. Tap the globe icon or press **G** to go back. The **World** panel lists settlements even on the far side. To establish an outpost, select remote land, use **Spawn two humans**, review the location and local conditions, and confirm. Give the new settlement provisions if needed.
@@ -80,7 +93,7 @@ Drag to rotate. Tap a village label to land, or choose a tile and select **Explo
 | Recenter | Compass at lower right |
 | Inspect or target | Click land, buildings, people or village labels. Use People to search by name, species, occupation or temperament. |
 | Follow a resident | Select a person and choose Follow. Drag to stop following. |
-| Issue a command | Press / or use the bottom text field. Powers lists examples. Edit, confirm or cancel each preview. |
+| Issue a command | Press / or use the bottom text field. Powers lists every domain and can be searched. Add a place or person to aim, as in **Open a school in Eldenwood**. Edit, confirm or cancel each preview. |
 | Pause or change speed | Space toggles pause. 1, 2 and 3 select normal, 5× and 25×. Tap the date for skips and rewind. |
 | Close a panel and clear focus | Esc closes the panel. A second Esc clears the selection. |
 | Maps and statistics | Layers shows wild food, moisture and fertility. World includes trend charts and settlement navigation. |
@@ -93,17 +106,17 @@ The last selected target stays active when a panel closes. With no selection, lo
 
 - Spherical planets with 256×128, 384×192 or 512×256 grids, continental terrain, seven land biomes, forests, rivers, soil water, forage, seasonal temperature, oxygen, drought and wildfire risk. Rivers act as water sources. Mountains and water affect trade costs.
 - Up to 2,000 living people with identity, relationships, inherited quantitative traits, activities, health, hunger, energy, opinions and memories. Fertility, lifespan, metabolism, strength and resistance can be edited. Skills, personal preferences and directed friendships affect behavior. Residents can teach, care for one another, grieve and disagree.
-- Shared settlement stores, food prices, labor, construction, roads, markets, eight building types, seven contextual discoveries, leadership changes, belief shifts and inter-settlement trade. Larger starting populations can produce multiple settlements if the map has suitable land.
+- Shared settlement stores, prices, wages, household savings, firms, coinage, taxes, construction in five styles, ruins, eight building types and trade. Eighteen discoveries with prerequisites, schools, art, languages, factions, elections, revolts, alliances, wars and migration. Towns try institutions and keep the ones residents find useful. Larger starting populations can produce multiple settlements if the map has suitable land.
 - Unlimited powers or progression through one and five births. Examples include prophecy, revelation, private teachings, afterlife retention, immortality, local stasis, architecture, provisioning, terrain and climate.
 - Forecasts simulate 30 days with and without the command, or seven days above 600 people. Only rain, temperature and oxygen accept timed overrides. Unsupported commands give an explanation. No AI service, account or API key is needed.
 - Chunked geometry, instanced miniatures, adaptive detail, weather, optional day/night lighting and a synthesized soundscape. An accelerated skip uses a worker and can be canceled. One year is 120 simulation days.
 
 ## Current boundaries
 
-- The world has finite resolution. Orbital relief and the local isometric grid use different projections, with a visible transition. Distances and body sizes are stylized. The surface wraps east and west and stops at the polar rows. The largest grid has 131,072 cells. There is no historical era generator, arbitrary anatomy, first-person incarnation, deep political diplomacy or modern industrial simulation. The eight building designs are procedural variants with fixed functions.
+- The world has finite resolution. Orbital relief and the local isometric grid use different projections, with a visible transition. Distances and body sizes are stylized. The surface wraps east and west and stops at the polar rows. The largest grid has 131,072 cells. There is no arbitrary anatomy or first-person incarnation. Amphibious people cross and forage the sea but still build on land. Industry is a few production effects, not a supply chain. The eight building designs are procedural variants with fixed functions.
 - People are software agents. Opinions and thoughts are generated from rules. Disease is a health risk without a transmission network. Income, religion, technology and genetics are simplified. The afterlife retains records of future deaths without judgment or reincarnation. The optional 80-second lighting cycle is visual.
 - Live ticks and forecasts use the main thread. The simulation tracks all living residents individually. Population capacity and sustainable population differ. Even on a large planet, a settlement with too little farmland can starve. Individual simulation is capped at 2,000 living people. There is no household or million-person cohort simulation.
-- Save manually before leaving. Reloading starts Aetheria again, with saved branches available from the world name menu. Creating or loading a world replaces a rotating previous-world backup. Rewind saves the current branch before restoring a recent in-memory checkpoint. The maximum is 10 checkpoints, reduced to 5 in larger worlds. A skip checkpoints its starting point. Legacy Genesis island saves retain their original geography and simpler behavior. New planets use the full Life model. There is no arbitrary-day rewind or cloud sync.
+- Save manually before leaving. Reloading starts Aetheria again, with saved branches available from the world name menu. Creating or loading a world replaces a rotating previous-world backup. Rewind saves the current branch before restoring a recent in-memory checkpoint. The maximum is 10 checkpoints, reduced to 5 in larger worlds. A skip checkpoints its starting point. Legacy Genesis island saves retain their original geography and simpler behavior. New planets use the full Civilization model. There is no arbitrary-day rewind or cloud sync.
 - Stored history is bounded to 300 events, 720 trend samples and 12 memories per person. Graphs display the latest 180 samples. Family and afterlife archives can still grow in long runs.
 - The game is an exploratory model with fictional rules. Its results are not empirical forecasts. Hardware GPU and physical phone testing remain outstanding.
 
@@ -113,4 +126,4 @@ The last selected target stays active when a panel closes. With no selection, lo
 - [Model assumptions, scientific references and measurements](docs/Simulation.md)
 - [QA and test instructions](docs/QA.md)
 - [Twenty-project toolkit review](docs/Toolkit.md) and [third-party license notices](public/THIRD_PARTY.txt)
-- [Village](screenshots/village.jpg) · [Inhabitant](screenshots/inhabitant.jpg) · [Command preview](screenshots/forecast.jpg) · [World creation](screenshots/creation.jpg) · [Mobile](screenshots/mobile.jpg)
+- [Village](screenshots/village.jpg) · [Inhabitant](screenshots/inhabitant.jpg) · [Command preview](screenshots/forecast.jpg) · [World creation](screenshots/creation.jpg) · [Powers](screenshots/powers.jpg) · [Society](screenshots/society.jpg) · [Mobile](screenshots/mobile.jpg)

@@ -18,6 +18,14 @@ The day counter begins at zero. The UI labels that state Year 1, Day 1. Four 30-
 | src/sim.ts | createWorld(config) assembles the state, then calls generate, spawn and found. advance(w, days) accepts whole, nonnegative days and updates state in place. Climate and food growth precede people and village accounting. Temporary laws expire after their final tick. |
 | src/people.ts | spawn(w, count, point?) and peopleDay(w) handle work, needs, household ties, death archives and inheritance. Current people are full records. Work targets use local samples and building footprints use a tile index. |
 | src/civ.ts | found(w), construct(w, kind, point) and civDay(w) own plot reservation, shared resources, roads, learning, governance and exchange. FoodFlow captures direct changes to storage in a tick. |
+| src/biology.ts | The premises of an experiment: appetite, unlimited food, flight and amphibious life, for the whole world or one species. Exposes capability functions (mouths, reserves, movement, passable, reachable, carriers). Work, travel, trade, settlement and prices ask these functions instead of assuming a human who walks and eats. |
+| src/adaptation.ts | Each resident's lived experience of eight needs, the factions that share a complaint, one-year trials of institutions, the vote that keeps or drops them, and what neighbors borrow. Contains no rule linking a condition to a response. |
+| src/eras.ts | Inventions with prerequisites, inquiry from people with free time, research priorities, building styles and engine output. |
+| src/society.ts | Language, art, households, firms, coinage and their powers. Coins only move between purses, firms and treasuries here. |
+| src/territory.ts | Claims, contested land, war wounds and border changes, contact routes, renovation, abandonment and ruins. |
+| src/politics.ts, markets.ts, culture.ts, migration.ts | Government and treaties, laws and wages, schools and belief, household travel. Each exports its simulation step, its powers and an HTML report. |
+| src/edict.ts, powers.ts | The Power contract and the catalog of all domains. The catalog is built on first use because the simulation modules import one another. |
+| src/civilizationUI.ts | Powers browser, town reports, personal circumstances and laws of nature. |
 | src/divine.ts | plan(w, text, selection) validates and emits a typed operation or an explanation. forecast(w, plan) executes on two detached copies. enact(w, plan) checks tick, revision, target and rank, commits one operation and records witnesses. Extend all three paths with the same operation schema. |
 | src/worker.ts | A skip receives a cloned world and duration. Progress messages report done and total. The final message carries a replacement world. Canceling discards the worker and leaves the starting state intact. |
 | src/storage.ts | IndexedDB schema 1 keeps a lightweight catalog and full snapshots together in one transaction. save, load, list and remove are asynchronous. A future schema requires explicit migration and replay fixtures. |
@@ -40,11 +48,24 @@ Seeded island worlds, empty or established starts, survival, family formation, a
 - The current scaling strategy uses regional updates, spatial bins, bounded sampling and individual records up to 2,000 living people. Household aggregation needs identity and replay tests before any cap increase.
 - Further Life work includes sensory traits, anatomy, introducing additional founder groups into existing species, household movement, wider kinship rules and richer social conduct. Existing islands preserve legacy personal behavior.
 
-### 3. Civilization · next
+### 3. Civilization · delivered in 0.3
 
-- Model autonomous expansion beyond existing player-founded outposts, migration with supplies, travel times, contested land, visible trade routes, households with separate wealth, businesses, currencies, taxation and inequality. Connect land suitability and labor to construction, renovation, abandonment and ruins.
-- Add local languages, art, schools, factions, succession, law, revolt, diplomacy, alliances, conflict and negotiated peace. Let institutions mediate belief and resources.
-- Replace the limited discovery set with interdependent knowledge, research priorities, transmission, knowledge loss and multiple architectural eras through industry and beyond. Test cooperative and adversarial outcomes under identical resource pressure.
+OMINUBIS exists to run experiments on hypothetical civilizations. This milestone therefore separates what bodies need and can do from how societies respond.
+
+- **Premises are data.** Appetite, food supply, flight and amphibious life can be set for a world, a species or mid-game. To add another premise, extend Nature in biology.ts and answer it through a capability function.
+- **Responses are learned.** Residents judge institutions by changes in their own lives. Towns remember results and borrow from neighbors they understand. Institutions are entries in a practices table, so new ones need no change to the learning code.
+- **Expansion and land.** Settlement founding, supplied migration, travel times, claims, contested land, routes, renovation by era, abandonment, ruins and rebuilding.
+- **Economy.** Households pool savings and inherit, residents found firms that hire and can fail, towns strike coins with exchange costs, and laws tax and redistribute.
+- **Society.** Languages that drift and borrow, art by named residents, schools, factions, succession, elections, revolt, alliances, war with individual wounds, and exhaustion into truce.
+- **Knowledge.** Prerequisites, priorities, diffusion, loss and five building styles from timber to electric.
+- **Powers.** All 138 catalog powers that previously could not be reached now work from the command line and the Powers panel, with forecasts. Thirty more cover the new systems.
+
+Known gaps to consider before or during later milestones:
+
+- Amphibious people travel through and forage the sea, but every building still stands on land. Underwater cities need seabed plots, construction and rendering.
+- Institutions converge. Progressive taxes, shorter days and schools were kept under every premise tested. A wider set of practices, and costs that depend on the premise, would make outcomes more distinct.
+- Wars rarely start without divine help, because stores are usually ample.
+- Other bodily needs, such as light, water, warmth or company, need their own capability functions.
 
 ### 4. Divinity
 

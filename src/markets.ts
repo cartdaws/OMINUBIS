@@ -1,12 +1,15 @@
 import { clamp, log, worldDistance, YEAR, type Person, type Village, type World } from './model'
 import type { Context, Power } from './edict'
+import { carriers, mouths, reserves } from './biology'
 import { tradeFactor } from './politics'
+import { dealRate } from './society'
+import { traffic } from './territory'
 
 // Money circulates between the common treasury (v.wealth) and resident purses.
 // Market production in civDay and explicit divine minting are separate money sources.
 // A ration's local price is an index. Towns recover part of the cost through a
 // shared food bill, but lack of money never locks a resident out of communal food.
-const laws = {
+export const laws = {
   taxFree: ['Abolish income tax', 'Abolish taxes', 'End taxation'],
   progressive: ['Tax the rich', 'Tax the wealthy', 'Introduce a wealth tax'],
   flatPay: ['Mandate equal pay', 'Equal pay for equal work'],
@@ -77,7 +80,7 @@ function benefit(p: Person, m: Market) {
 function production(w: World, v: Village, m: Market, funded: number, farmers: number, builders: number) {
   const flow = v.flow
   if (m.works && builders && funded > 0) {
-    const site = w.buildings.find((b) => b.village === v.id && b.progress < 1)
+    const site = w.buildings.find((b) => b.village === v.id && b.progress < 1 && !b.ruin)
     if (site) {
       site.progress = Math.min(1, site.progress + 0.025 * Math.sqrt(builders) * funded)
       w.structuresVersion++
@@ -163,30 +166,37 @@ function settle(w: World, v: Village, group: Person[]) {
   v.food = Math.max(0, v.food - m.served)
   if (flow) flow.meals += m.served
   // Low purchasing power matters most when reserves are also depleted.
-  const scarcity = clamp(1 - v.food / (6 * n))
+  const scarcity = clamp(1 - reserves(v.food, mouths(w, group)) / 6)
   v.stability = clamp(v.stability - (0.65 * scarcity * m.poor) / n + 0.25 * clamp(m.served / n), 0, 100)
 }
 
 function route(w: World, home: Village, aid: boolean) {
   if (home.market?.embargo) return
-  const n = residents(w, home).length
-  if (!n) return
+  const locals = residents(w, home)
+  if (!locals.length) return
+  const n = mouths(w, locals)
+  const ease = carriers(w, locals)
   let best: { other: Village; amount: number; cost: number; score: number } | undefined
   for (const other of w.villages) {
     if (other === home || other.frozen || other.market?.embargo) continue
     const tariff = tradeFactor(home, other)
     if (!Number.isFinite(tariff)) continue
-    const population = residents(w, other).length
-    if (!population) continue
+    const neighbors = residents(w, other)
+    if (!neighbors.length) continue
+    const population = mouths(w, neighbors)
     const distance = worldDistance(w, home, other)
-    const fee = distance * (home.market?.caravans || other.market?.caravans ? 0.005 : 0.01)
+    const fee =
+      distance *
+      (home.market?.caravans || other.market?.caravans ? 0.005 : 0.01) *
+      (1 - 0.5 * ease.air) *
+      dealRate(other)
     const price = other.price * (1 + fee) * tariff
     const amount = Math.floor(
       aid
         ? Math.min(home.food - 5 * n, 12 * population - other.food)
         : Math.min(other.food - 10 * population, n * 4, home.wealth / price)
     )
-    const score = aid ? other.food / population : price
+    const score = aid ? reserves(other.food, population) : price
     if (amount > 0 && (!best || best.score > score))
       best = { other, amount, cost: aid ? 0 : price * amount, score }
   }
@@ -202,6 +212,7 @@ function ship(w: World, home: Village, aid: boolean) {
   to.food += amount
   if (from.flow) from.flow.trade -= amount
   if (to.flow) to.flow.trade += amount
+  traffic(w, from, to, amount)
   from.wealth += cost
   to.wealth = Math.max(0, to.wealth - cost)
   log(
@@ -223,7 +234,7 @@ export function marketsDay(w: World) {
   for (const v of w.villages) {
     const group = groups.get(v.id)
     if (v.frozen || !group) continue
-    if (w.day % 5 === 0 && v.market?.relief && v.food < 3 * group.length) ship(w, v, false)
+    if (w.day % 5 === 0 && v.market?.relief && v.food < 3 * mouths(w, group)) ship(w, v, false)
     settle(w, v, group)
   }
 }

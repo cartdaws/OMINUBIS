@@ -3,6 +3,8 @@ import { YEAR, clamp, hash, log, tile, worldDistance, wrap } from './model'
 import type { Building, Genes, Person, Point, Rule, Selection, World } from './model'
 import { architectSite, construct, gridDistance, nearestVillage, settlement } from './civ'
 import { POPULATION_LIMIT, landing, spawn } from './people'
+import type { Context, Power } from './edict'
+import { about, domainOf, lookup, validate } from './powers'
 import { advance, localTemperature } from './sim'
 
 export const examples = [
@@ -40,6 +42,7 @@ export function progression(w: World) {
   return { level: 3, next: 'All powers unlocked' }
 }
 
+type Aim = { point: Point; village: number; person?: number; building?: number }
 type Stock = 'wood' | 'food' | 'stone'
 type Op =
   | { kind: 'rain' | 'temperature' | 'oxygen'; value: number; days: number }
@@ -53,11 +56,12 @@ type Op =
   | { kind: 'immortal' | 'noSleep'; person?: number; on: boolean }
   | { kind: 'genetics'; person?: number; gene: keyof Genes; value: number }
   | { kind: 'prophet' | 'speech'; person: number; message?: string }
+  | { kind: 'power'; phrase: string; aim: Aim }
   | { kind: 'bless' | 'heal' | 'smite' | 'reveal'; person?: number }
 
 type Policy = { level: number; systems: string[]; risks: string }
 // The compiler only emits the operations below. There is no evaluation of player text.
-const registry: Record<Op['kind'], Policy> = {
+const registry: Record<Exclude<Op['kind'], 'power'>, Policy> = {
   rain: {
     level: 1,
     systems: ['Soil', 'Food', 'Health'],
@@ -173,6 +177,44 @@ const registry: Record<Op['kind'], Policy> = {
   },
 }
 
+/** Powers from the catalog carry their own rank and describe their domain. */
+function policyOf(op: Op): Policy {
+  if (op.kind !== 'power') return registry[op.kind]
+  const power = lookup(op.phrase)!
+  return { level: power.level, ...about[domainOf(power)] }
+}
+/** Rebuild the live target from ids, since a preview runs on a detached copy. */
+function resolve(w: World, aim: Aim): Context {
+  const village = w.villages.find((v) => v.id === aim.village)
+  if (!village) throw new Error('Unknown settlement.')
+  return {
+    w,
+    point: aim.point,
+    village,
+    person: w.people.find((p) => p.id === aim.person),
+    building: w.buildings.find((b) => b.id === aim.building),
+  }
+}
+/** Split "power in place" at whichever separator leaves a known power before it. */
+function splitTarget(s: string) {
+  for (const m of s.matchAll(/ (?:for|to|in|at|on|near) (?:tile )?/gi))
+    if (lookup(s.slice(0, m.index))) return [s.slice(0, m.index), s.slice(m.index + m[0].length)]
+}
+export function contextOf(w: World, target: Selection): Context {
+  const person = w.people.find((p) => p.id === target.person)
+  const building = w.buildings.find((b) => b.id === target.building)
+  const chosen = w.villages.find(
+    (v) => v.id === (target.village ?? person?.village ?? building?.village)
+  )
+  const at = person ?? building ?? target.point ?? chosen ?? w.villages[0]
+  const point = { x: Math.round(at.x), z: Math.round(at.z) }
+  if (w.config.planet) point.x = wrap(point.x, w.config.size)
+  return { w, point, village: chosen ?? nearestVillage(w, point), person, building }
+}
+/** Why a catalog power cannot be used right now, or nothing when it can. */
+export const obstacle = (w: World, power: Power, target: Selection) =>
+  validate(power, contextOf(w, target), progression(w).level)
+
 export type Plan = {
   title: string
   description: string
@@ -236,7 +278,7 @@ const everyoneWords =
 
 export function plan(w: World, input: string, target: Selection = {}): Plan {
   function issue(op: Op, title: string, description: string): Plan {
-    const policy = registry[op.kind]
+    const policy = policyOf(op)
     const rank = progression(w)
     if (rank.level < policy.level) return reject(`Power requires level ${policy.level}. ${rank.next}`)
     return {
@@ -262,6 +304,25 @@ export function plan(w: World, input: string, target: Selection = {}): Plan {
   // location-based verbs can consume coordinates. Never redirect a world law.
   if (!/^(?:tell|teach|say to|speak to|whisper to|message) /i.test(raw))
     raw = raw.replace(/[.!?]+$/, '').trim()
+  // Catalog powers accept a place or a name after their phrase.
+  const aimed = lookup(raw) ? undefined : splitTarget(raw)
+  if (aimed) {
+    const name = aimed[1].toLowerCase()
+    const spot = aimed[1].match(/^\(?(-?\d+)\s*,\s*(-?\d+)\)?$/)
+    const towns = w.villages.filter((v) => v.name.toLowerCase() === name)
+    const folk = w.people.filter((p) => p.name.toLowerCase() === name)
+    if (towns.length + folk.length > 1)
+      return reject('Several share that name. Select the one you mean on the map.')
+    if (spot) {
+      const p = { x: +spot[1], z: +spot[2] }
+      if (p.x < 0 || p.x >= w.config.size || !tile(w, p)) return reject('Choose coordinates on the map.')
+      target = { point: p }
+      raw = aimed[0]
+    } else if (towns.length || folk.length) {
+      target = towns.length ? { village: towns[0].id } : { person: folk[0].id }
+      raw = aimed[0]
+    }
+  }
   const location = raw.match(/ (?:at|near|on) (?:tile )?\(?(-?\d+)\s*,\s*(-?\d+)\)?$/i)
   if (
     location &&
@@ -312,6 +373,29 @@ export function plan(w: World, input: string, target: Selection = {}): Plan {
       target = { person: matches[0].id }
       raw = raw.replace(named[1], 'this person')
     }
+  }
+  const power = lookup(raw)
+  if (power) {
+    const ctx = contextOf(w, target)
+    const error = validate(power, ctx, progression(w).level)
+    if (error) return reject(error)
+    const { point, village, person, building } = ctx
+    const subject = {
+      land: `the land around (${point.x}, ${point.z})`,
+      village: village.name,
+      person: person?.name ?? '',
+      building: building ? `the ${building.kind.toLowerCase()} in ${village.name}` : '',
+      world: 'the whole world',
+    }[power.scope]
+    return issue(
+      {
+        kind: 'power',
+        phrase: power.phrase,
+        aim: { point, village: village.id, person: person?.id, building: building?.id },
+      },
+      power.phrase.replace(/ here$/, ''),
+      `This will affect ${subject}.`
+    )
   }
   let s = raw
     .toLowerCase()
@@ -704,11 +788,16 @@ function affected(w: World, p: Point, kind: 'forest' | 'mountain') {
   return sites
 }
 
+const grievous =
+  /meteor|wildfire|flood|salt|blight|parch|destroy|confiscate|ruins|war$|burn the|erase|confuse|dictator|seal/i
 /** Attitudes follow individual traits, not a universal morality score. */
 function witness(w: World, p: Person, op: Op, event: string) {
   const skept = p.trait === 'Skeptical',
     devout = p.trait === 'Devout'
-  const harmful = op.kind === 'smite' || (op.kind === 'rain' && op.value === 0)
+  const harmful =
+    (op.kind === 'power' && grievous.test(op.phrase)) ||
+    op.kind === 'smite' ||
+    (op.kind === 'rain' && op.value === 0)
   const aid = ['heal', 'provision', 'bless', 'prophet'].includes(op.kind)
   const receptive = clamp(0.5 + p.faith / 300 + (devout ? 0.25 : skept ? -0.32 : 0), 0.05, 0.95)
   // An independent sample avoids perturbing the weather simply by speaking.
@@ -733,9 +822,38 @@ export function enact(w: World, plan: Plan): void {
     plan.rng !== w.rng ||
     plan.nextId !== w.nextId ||
     plan.revision !== revision(w) ||
-    progression(w).level < registry[op.kind].level
+    progression(w).level < policyOf(op).level
   )
     throw new Error('World changed since preview. Preview the command again.')
+  if (op.kind === 'power') {
+    const power = lookup(op.phrase)!
+    const ctx = resolve(w, op.aim)
+    const error = validate(power, ctx, progression(w).level)
+    if (error) throw new Error(error)
+    power.apply(ctx)
+    const { person, village, point } = ctx
+    // Personal powers write their own memories. Others are seen by those they touch.
+    if (power.scope !== 'person')
+      for (const p of w.people) {
+        if (p.frozen || w.villages.find((v) => v.id === p.village)?.frozen) continue
+        if (
+          power.scope === 'land'
+            ? worldDistance(w, point, p) > 10
+            : power.scope !== 'world' && p.village !== village.id
+        )
+          continue
+        witness(w, p, op, plan.title)
+      }
+    const place = power.scope === 'person' ? person!.name : power.scope === 'village' ? village.name : ''
+    log(
+      w,
+      'divine',
+      plan.title + (place && ' · ' + place),
+      power.scope === 'world' ? undefined : (person ?? point),
+      power.scope === 'person' ? person!.id : undefined
+    )
+    return
+  }
   const id = 'person' in op ? op.person : undefined
   const person = id === undefined ? undefined : w.people.find((p) => p.id === id)
   if (id !== undefined && !person) throw new Error('The selected person has died.')

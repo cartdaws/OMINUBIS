@@ -1,0 +1,146 @@
+import { fork } from 'node:child_process'
+import { availableParallelism } from 'node:os'
+import { climate, feel, habits, needs, setting } from '../src/adaptation'
+import { nature, type Nature } from '../src/biology'
+import { era } from '../src/eras'
+import { YEAR, planetDefaults, tile } from '../src/model'
+import { advance, createWorld } from '../src/sim'
+
+// Run identical founding worlds under different premises and compare what
+// their societies become. Nothing here tells a society how to respond.
+//   npm run lab -- --years 60 --seeds 3 --only flight,no-hunger
+const premises: Record<string, Partial<Nature>> = {
+  baseline: {},
+  'no-hunger': { appetite: 0 },
+  'unlimited-food': { abundance: true },
+  'double-appetite': { appetite: 2 },
+  flight: { flight: true },
+  amphibious: { amphibious: true },
+}
+const option = (name: string, fallback: string) => {
+  const i = process.argv.indexOf('--' + name)
+  return i < 0 ? fallback : process.argv[i + 1]
+}
+function measure(name: string, seed: string, years: number) {
+  const w = createWorld({ ...planetDefaults, size: 256, seed, nature: premises[name] })
+  const activity: Record<string, number> = {}
+  let days = 0
+  // Sample every ninth day of the last quarter, so no rhythm hides an activity.
+  for (let day = 0; day < years * YEAR; day += 9) {
+    advance(w, 9)
+    if (day < years * YEAR * 0.75) continue
+    for (const p of w.people)
+      if (p.age >= 18 * YEAR) {
+        activity[p.action] = (activity[p.action] ?? 0) + 1
+        days++
+      }
+  }
+  const towns = w.villages.filter((v) => w.people.some((p) => p.village === v.id))
+  const readings = towns.flatMap((v) => {
+    const people = w.people.filter((p) => p.village === v.id)
+    const s = setting(w, v, people)
+    return people.map((p) => feel(w, p, s))
+  })
+  const count = (list: string[]) => {
+    const n: Record<string, number> = {}
+    for (const k of list) n[k] = (n[k] ?? 0) + 1
+    return Object.entries(n)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 5)
+      .map(([k, v]) => `${k} ${v}`)
+      .join(', ')
+  }
+  return {
+    people: w.people.length,
+    towns: towns.length,
+    births: w.births,
+    deaths: w.deaths,
+    foodWork: ((activity.Farming ?? 0) + (activity.Gathering ?? 0)) / (days || 1),
+    build: (activity.Building ?? 0) / (days || 1),
+    farms: w.buildings.filter((b) => b.kind === 'Farm').length,
+    buildings: w.buildings.length,
+    ruins: w.buildings.filter((b) => b.ruin).length,
+    tech: towns.reduce((n, v) => n + v.tech.length, 0) / (towns.length || 1),
+    era: count(towns.map(era)),
+    firms: towns.reduce((n, v) => n + (v.society?.firms.length ?? 0), 0),
+    works: towns.reduce((n, v) => n + (v.society?.works.length ?? 0), 0),
+    routes: w.routes?.length ?? 0,
+    wars: towns.reduce((n, v) => n + (v.society?.wars.length ?? 0), 0) / 2,
+    trials: towns.reduce((n, v) => n + (v.adaptation?.record.length ?? 0), 0),
+    kept: towns.reduce((n, v) => n + (v.adaptation?.record.filter((r) => r.kept).length ?? 0), 0),
+    offshore: w.people.filter((p) => (tile(w, p)?.h ?? 0) < 1).length,
+    institutions: count(towns.flatMap((v) => habits(w, v))),
+    needs: climate(readings),
+    law: nature(w),
+  }
+}
+type Result = ReturnType<typeof measure>
+
+if (process.argv[2] === '--run') {
+  const [name, seed, years] = process.argv.slice(3)
+  process.send!({ name, result: measure(name, seed, +years) })
+} else {
+  const years = +option('years', '40'),
+    seeds = Array.from({ length: +option('seeds', '2') }, (_, i) => 'lab-' + (i + 1)),
+    names = option('only', Object.keys(premises).join(',')).split(',')
+  const queue = names.flatMap((name) => seeds.map((seed) => ({ name, seed })))
+  const results: Record<string, Result[]> = {}
+  const started = performance.now()
+  const next = (): Promise<void> => {
+    const job = queue.shift()
+    if (!job) return Promise.resolve()
+    return new Promise<void>((done, fail) => {
+      const child = fork(process.argv[1], ['--run', job.name, job.seed, String(years)], {
+        execArgv: ['--import', 'tsx'],
+      })
+      child.on('message', (m: { name: string; result: Result }) =>
+        (results[m.name] ??= []).push(m.result)
+      )
+      child.on('exit', (code) => (code ? fail(new Error(job.name + ' failed')) : done()))
+    }).then(next)
+  }
+  // Leave cores free for whatever else this computer is doing.
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(6, availableParallelism() - 2)) }, next))
+  const mean = (list: Result[], f: (r: Result) => number) =>
+    list.reduce((n, r) => n + f(r), 0) / list.length
+  console.log(
+    `${years} years, ${seeds.length} seeds, ${((performance.now() - started) / 1000).toFixed(1)} s\n`
+  )
+  const numbers = [
+    'people',
+    'towns',
+    'births',
+    'deaths',
+    'foodWork',
+    'build',
+    'farms',
+    'buildings',
+    'ruins',
+    'tech',
+    'firms',
+    'works',
+    'routes',
+    'wars',
+    'trials',
+    'kept',
+    'offshore',
+  ] as const
+  console.table(
+    Object.fromEntries(
+      names.map((name) => [
+        name,
+        Object.fromEntries(numbers.map((k) => [k, +mean(results[name], (r) => r[k]).toFixed(2)])),
+      ])
+    )
+  )
+  console.table(
+    Object.fromEntries(
+      names.map((name) => [
+        name,
+        Object.fromEntries(needs.map((k) => [k, +mean(results[name], (r) => r.needs[k]).toFixed(2)])),
+      ])
+    )
+  )
+  for (const name of names)
+    for (const r of results[name]) console.log(`${name}: ${r.era} | ${r.institutions}`)
+}

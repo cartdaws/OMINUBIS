@@ -66,13 +66,16 @@ export function editor(w: World, { kind, count, point }: Draft) {
  <label>Skin<input type="color" name="color" value="${kind.color}"></label>
  <label>Founders<input type="number" name="count" value="${count}" min="1" max="${room}" required></label></div>
  <div class="duo">${fields.map(slider).join('')}<div class="ration"><small>Adult food demand</small><b id="ration">${ration(kind)}</b></div></div>
+ <div class="checks"><label class="slider">Appetite<output>${kind.appetite ?? 1}×</output><input type="range" name="appetite" min="0" max="3" step="0.05" value="${kind.appetite ?? 1}" data-unit="×"></label>
+ <label class="check"><input type="checkbox" name="flight" ${kind.flight ? 'checked' : ''}>Natural flight</label>
+ <label class="check"><input type="checkbox" name="amphibious" ${kind.amphibious ? 'checked' : ''}>Amphibious</label></div>
  <small>Positive thermal shifts favor heat. Speed, wakefulness and larger bodies cost food. Maturity is 18 for all species.</small>
  <p id="speciesError" role="alert" class="accent">${!room ? 'No room remains for new founders.' : ''}</p>
  <div class="actions">${btn('close', 'Cancel', undefined, 'chip')}<button class="gold" ${room ? '' : 'disabled'}>${icon('Sparkles')}Preview creation</button></div></form>`
   )
 }
 export function ration(kind: Species) {
-  return pct(foodFactor(kind) * kind.genes.metabolism) + ' of human'
+  return pct(foodFactor(kind) * kind.genes.metabolism * (kind.appetite ?? 1)) + ' of human'
 }
 export function readDesign(form: HTMLFormElement, point: Point): Draft {
   const data = new FormData(form)
@@ -88,6 +91,9 @@ export function readDesign(form: HTMLFormElement, point: Point): Draft {
       sleep: val('sleep'),
       comfort: val('comfort'),
       stature: val('stature'),
+      ...(val('appetite') !== 1 && { appetite: val('appetite') }),
+      ...(data.has('flight') && { flight: true }),
+      ...(data.has('amphibious') && { amphibious: true }),
       genes: {
         lifespan: val('lifespan'),
         strength: val('strength'),

@@ -9,6 +9,10 @@ import {
   type Village,
   type World,
 } from './model'
+import { mouths, passable, range, reachable, reserves, together, type Movement } from './biology'
+import { housing as beds } from './eras'
+import { relation } from './politics'
+import { traffic } from './territory'
 import { architectSite, establish, gridDistance, settlement } from './civ'
 import { remember } from './life'
 import type { Context, Power } from './edict'
@@ -36,14 +40,19 @@ const directions = [
   [1, 0],
   [-1, 0],
 ]
-const passable = (a: Tile, b: Tile) => b.h > 0 && Math.abs(a.h - b.h) <= 2
 const limit = 18
 const canExpand = (w: World) =>
   w.villages.length + (w.migration?.journeys.filter((j) => !j.to).length ?? 0) < limit
 
 /** Walkable catchment. Longitude wraps through tile(); no polar shortcuts,
  * sea crossings or sheer cliffs. Ordinary roads speed up a traveling party. */
-function explore(w: World, start: Tile, steps: number, visit: (t: Tile, d: number) => boolean) {
+function explore(
+  w: World,
+  move: Movement,
+  start: Tile,
+  steps: number,
+  visit: (t: Tile, d: number) => boolean
+) {
   const parent = new Map<Tile, Tile>([[start, start]])
   const blocked = new Set(w.buildings.filter((b) => b.kind !== 'Farm').map((b) => tile(w, b)))
   let edge = [start]
@@ -53,7 +62,7 @@ function explore(w: World, start: Tile, steps: number, visit: (t: Tile, d: numbe
       if (visit(t, d)) return parent
       for (const [dx, dz] of directions) {
         const u = tile(w, { x: t.x + dx, z: t.z + dz })
-        if (!u || parent.has(u) || blocked.has(u) || !passable(t, u)) continue
+        if (!u || parent.has(u) || (blocked.has(u) && !move.fly) || !passable(move, t, u)) continue
         parent.set(u, t)
         next.push(u)
       }
@@ -63,22 +72,23 @@ function explore(w: World, start: Tile, steps: number, visit: (t: Tile, d: numbe
   return parent
 }
 
-function landing(w: World, p: Point) {
+function landing(w: World, p: Point, move: Movement) {
   const center = tile(w, p)
   if (!center || center.h < 1) return
   const busy = (t: Tile) => w.buildings.some((b) => b.kind !== 'Farm' && tile(w, b) === t)
   if (!busy(center)) return center
   for (const [dx, dz] of directions) {
     const t = tile(w, { x: center.x + dx, z: center.z + dz })
-    if (t && passable(center, t) && !busy(t)) return t
+    if (t && t.h > 0 && passable(move, center, t) && !busy(t)) return t
   }
 }
 
 function routes(w: World, party: Person[], goal: Point) {
-  const end = landing(w, goal)
+  const move = together(w, party)
+  const end = landing(w, goal, move)
   if (!end) return
   const starts = new Set(party.map((p) => tile(w, p)))
-  const back = explore(w, end, 80, (t) => starts.delete(t) && !starts.size)
+  const back = explore(w, move, end, 80 * range(move), (t) => starts.delete(t) && !starts.size)
   if (starts.size) return
   return party.map((p) => {
     const path: Point[] = []
@@ -135,15 +145,15 @@ function available(w: World, t: Tile) {
 
 // Reuse the same lot test as divine house construction. No new village,
 // free building or reservation of an entity ID until the group arrives.
-function frontier(w: World, v: Village, p?: Point) {
-  const start = landing(w, v)
+function frontier(w: World, v: Village, move: Movement, p?: Point) {
+  const start = landing(w, v, move)
   if (!start || !canExpand(w)) return
   if (p) {
     const site = architectSite(w, 'House', p)
     return site && site.owner.id === w.nextId && available(w, site.lot) ? site.lot : undefined
   }
   const candidates: { t: Tile; score: number }[] = []
-  explore(w, start, 42, (t, d) => {
+  explore(w, move, start, 42 * range(move), (t, d) => {
     if (d >= 24 && available(w, t)) {
       const score = 2 * t.fertility + t.moisture + 0.006 * t.food - 0.024 * d
       candidates.push({ t, score })
@@ -157,28 +167,26 @@ function frontier(w: World, v: Village, p?: Point) {
 }
 
 function housing(w: World, v: Village) {
-  return (
-    w.buildings.filter((b) => b.village === v.id && b.kind === 'House' && b.progress >= 1).length *
-    (v.tech.includes('Masonry') ? 8 : 5)
-  )
+  return beds(v, w.buildings)
 }
 
 function destination(w: World, from: Village, group: Person[], reason: string, chosen?: Village) {
   const suitable = []
+  const move = together(w, group)
   for (const v of w.villages) {
     if (
       v === from ||
       v.frozen ||
       closed(w, v) ||
-      (chosen && chosen !== v) ||
-      gridDistance(w, from, v) > 72
+      (chosen ? chosen !== v : relation(from, v) === 'War') ||
+      gridDistance(w, from, v) > 72 * range(move)
     )
       continue
     const n =
       home(w, v).length +
       group.length +
       (w.migration?.journeys.reduce((sum, j) => sum + (j.to === v.id ? j.party.length : 0), 0) ?? 0)
-    const meals = v.food / n,
+    const meals = reserves(v.food, (n * mouths(w, group)) / group.length),
       space = housing(w, v) / n
     if (!chosen && (meals < 4 || space < 0.75 || v.stability < 40)) continue
     suitable.push({
@@ -200,7 +208,7 @@ function expedition(
   reason: string,
   p?: Point
 ): Journey | undefined {
-  const goal = frontier(w, v, p)
+  const goal = frontier(w, v, together(w, group), p)
   if (!goal) return
   const party = routes(w, group, goal)
   if (party) return { from: v.id, goal: point(goal), party, reason }
@@ -230,8 +238,9 @@ function depart(w: World, j: Journey) {
 function arrive(w: World, j: Journey, party: Person[], from: Village, to: Village) {
   const m = state(w)
   if (from !== to) {
+    traffic(w, from, to, party.length)
     const share = party.length / home(w, from).length
-    const food = Math.min(from.food * share, 6 * party.length)
+    const food = Math.min(from.food * share, 6 * mouths(w, party))
     const timber = Math.min(from.wood * share, 8)
     from.food -= food
     from.wood -= timber
@@ -278,13 +287,20 @@ function walk(w: World, j: Journey, ids: Map<number, Person>, roads: Set<Tile | 
   const family = j.party.map((t) => ids.get(t.id)!)
   if (from.frozen || target?.frozen || family.some((p) => p.frozen)) return true
   for (const p of family) p.action = 'Migrating'
+  const move = together(w, family)
   for (const [i, t] of j.party.entries()) {
     const p = family[i]
-    for (let step = 0; step < 2 && t.path.length; step++) {
+    for (let step = 0; step < (move.fly ? 4 : 2) && t.path.length; step++) {
       const at = tile(w, p),
         next = tile(w, t.path.at(-1)!)
-      if (step && !roads.has(at)) break
-      if (!at || !next || !passable(at, next) || gridDistance(w, at, next) > 1) {
+      if (step && !move.fly && !roads.has(at)) break
+      if (
+        !at ||
+        !next ||
+        !passable(move, at, next) ||
+        !reachable(move, next) ||
+        gridDistance(w, at, next) > 1
+      ) {
         const revised = routes(w, family, j.goal)
         if (revised) {
           j.party = revised
@@ -317,10 +333,12 @@ export function migrationDay(w: World) {
   if (w.day < 60) return
   for (const v of w.villages) {
     if ((w.day + v.id) % 30 || w.day - (w.migration?.last[v.id] ?? -YEAR) < YEAR) continue
-    const n = home(w, v).length
+    const residents = home(w, v),
+      n = residents.length
     if (n < 8) continue
+    const eaters = mouths(w, residents)
     const reason =
-      v.food < 3 * n
+      v.food < 3 * eaters
         ? 'food shortages'
         : v.stability < 38
           ? 'unrest'
@@ -332,7 +350,7 @@ export function migrationDay(w: World) {
     if (!family || family.length > n / 2) continue
     const trip =
       destination(w, v, family, reason) ??
-      (family.length >= 2 && n >= 14 && v.food >= n && expedition(w, v, family, reason))
+      (family.length >= 2 && n >= 14 && v.food >= eaters && expedition(w, v, family, reason))
     if (trip) depart(w, trip)
   }
 }

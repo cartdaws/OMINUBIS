@@ -14,12 +14,14 @@ import {
   type Selection,
   type World,
 } from './model'
+import { natural } from './biology'
 import { createWorld, advance, localRainfall } from './sim'
 import { Scene } from './scene'
 import { Sound } from './sound'
 import { hud } from './hud'
 import { $, btn, ib, icon, escape as e, title, num, date, food, faith, type Icon } from './ui'
 import * as panels from './panels'
+import { powerList, type Page, type TownTab } from './civilizationUI'
 import { save, load, list, remove } from './storage'
 import { plan, forecast, enact, type Plan } from './divine'
 import type { SkipProgress } from './worker'
@@ -40,6 +42,8 @@ let checkpoints: World[] = [],
   worker: Worker | undefined,
   prevEvent: object | undefined
 let hideLabels = false
+let domain: Page = 'Essentials',
+  townTab: TownTab = 'Overview'
 let speciesDraft: Draft | undefined
 let familyId = 0
 const sound = new Sound()
@@ -163,7 +167,7 @@ function refresh() {
   if (!modal && ['world', 'inspect'].includes(page) && !panel.matches(':active')) {
     const before = panel.scrollTop
     panel.innerHTML =
-      page === 'world' ? panels.overview(w, metric) : panels.inspect(w, selection, following)
+      page === 'world' ? panels.overview(w, metric) : panels.inspect(w, selection, following, townTab)
     panel.scrollTop = before
   }
 }
@@ -237,7 +241,7 @@ function show(name: string) {
       open(name, panels.overview(w, metric))
       break
     case 'inspect':
-      open(name, panels.inspect(w, selection, following))
+      open(name, panels.inspect(w, selection, following, townTab))
       break
     case 'people':
     case 'history':
@@ -257,7 +261,9 @@ function show(name: string) {
       break
     case 'build':
     case 'powers':
-      open(name, panels.powers(w, name === 'build'))
+      query = ''
+      open(name, panels.powers(w, name === 'build', domain))
+      results()
       break
     case 'genetics':
       open(
@@ -291,8 +297,8 @@ function show(name: string) {
  ${btn('audio', sound.enabled ? 'Mute audio' : 'Enable audio', sound.enabled ? 'Volume2' : 'VolumeX', 'line')}
  <h3>How to play</h3><p>Drag to turn the planet. Select a settlement to visit, or double-click the globe to land. Use G to return to orbit. Scroll or pinch to zoom. Right-drag or rotate with two fingers to orbit. Select land, a building or a person to inspect it.</p>
  <p>Space pauses time. Use 1, 2, 3 for speed, Q and E to orbit, / for commands and Esc to close. Tap the date to travel through time.</p>
- <p>Commands use a local vocabulary. Choose Powers for examples. Save branches from the world name menu.</p>
- ${btn('worlds', 'Worlds & saves', 'Save', 'line')}<small>OMINUBIS · Life 0.2</small>`,
+ <p>Commands use a local vocabulary. Choose Powers to browse every domain. You can name a place or person, as in “Open a school in Eldenwood”. Save branches from the world name menu.</p>
+ ${btn('worlds', 'Worlds & saves', 'Save', 'line')}<small>OMINUBIS · Civilization 0.3</small>`,
         true
       )
       break
@@ -317,9 +323,14 @@ function show(name: string) {
 }
 function results() {
   const el = $('#results')
-  if (!el || !['history', 'people'].includes(page) || el.matches(':active')) return
+  if (!el || !['history', 'people', 'powers'].includes(page) || el.matches(':active')) return
   const top = panel.scrollTop
-  el.innerHTML = page === 'people' ? panels.people(w, query) : panels.events(w, query)
+  el.innerHTML =
+    page === 'powers'
+      ? powerList(w, target(), domain, query)
+      : page === 'people'
+        ? panels.people(w, query)
+        : panels.events(w, query)
   panel.scrollTop = top
 }
 function origins() {
@@ -344,6 +355,15 @@ async function catalog() {
   const saves = await list()
   if (page === 'worlds') open('worlds', panels.worlds(saves, w), true)
 }
+/** What a command acts on when it names nothing itself. */
+function target(): Selection {
+  if (Object.keys(selection).length) return selection
+  if (scene.inOrbit && !w.people.length) return { point: { x: w.villages[0].x, z: w.villages[0].z } }
+  const center = w.config.planet
+    ? { x: wrap(scene.center.x, w.config.size), z: scene.center.z }
+    : scene.center
+  return tile(w, center) ? { point: center } : {}
+}
 function preview(s: string) {
   if (/^(?:create|design|make|engineer) (?:a )?(?:new )?species[.!]?$/i.test(s.trim())) {
     input.value = ''
@@ -351,20 +371,7 @@ function preview(s: string) {
     return
   }
   input.value = s
-  const center = w.config.planet
-    ? { x: wrap(scene.center.x, w.config.size), z: scene.center.z }
-    : scene.center
-  const p = plan(
-    w,
-    s,
-    Object.keys(selection).length
-      ? selection
-      : scene.inOrbit && !w.people.length
-        ? { point: { x: w.villages[0].x, z: w.villages[0].z } }
-        : tile(w, center)
-          ? { point: center }
-          : {}
-  )
+  const p = plan(w, s, target())
   pending = p
   let content = title(p.title, 'Sparkles') + `<blockquote>${e(s)}</blockquote><p>${e(p.description)}</p>`
   if (!p.error) {
@@ -497,6 +504,14 @@ async function act(action: string) {
     case 'layer':
       scene.overlay = id as Scene['overlay']
       close()
+      break
+    case 'domain':
+      domain = id as Page
+      show('powers')
+      break
+    case 'town':
+      townTab = id as TownTab
+      show('inspect')
       break
     case 'metric':
       metric = id as typeof metric
@@ -695,6 +710,13 @@ panel.onsubmit = async (ev) => {
     start: f.get('start') === 'village' ? 'village' : 'wild',
     mode: f.get('mode') === 'progression' ? 'progression' : 'free',
   }
+  const premise = {
+    appetite: value('appetite'),
+    abundance: f.has('abundance'),
+    flight: f.has('flight'),
+    amphibious: f.has('amphibious'),
+  }
+  if (JSON.stringify(premise) !== JSON.stringify(natural)) config.nature = premise
   try {
     await save(w, w.config.name + ' · Previous world', 'previous')
   } catch {
@@ -754,7 +776,8 @@ function frame(now: number) {
       if (Math.floor(w.day / 30) > prev) mark()
       if (now - lastUi > 160 || speed === 1) {
         refresh()
-        results()
+        // Checking every power is only worth repeating when the player asks.
+        if (page !== 'powers') results()
         lastUi = now
       }
     }
