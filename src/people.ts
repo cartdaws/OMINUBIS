@@ -14,9 +14,19 @@ import {
   type Building,
 } from './model'
 import { localTemperature } from './sim'
-import { diet, marine, mouths, movement, nature, reachable, reserves, type Movement } from './biology'
+import {
+  basking,
+  diet,
+  mouths,
+  movement,
+  parched,
+  reachable,
+  reserves,
+  shelf,
+  type Movement,
+} from './biology'
 import { housing as beds } from './eras'
-import { toolRate } from './society'
+import { keeps, toolRate, water, workday } from './society'
 import { adaptations } from './species'
 import {
   affinity,
@@ -127,8 +137,8 @@ function nearby(w: World, center: Point, radius: number, move?: Movement): Point
 }
 
 /** Redirect a water target to its nearest shore. The preview uses this exact landing. */
-export function landing(w: World, point: Point): Point | undefined {
-  if ((tile(w, point)?.h ?? 0) > 0)
+export function landing(w: World, point: Point, swim = false): Point | undefined {
+  if ((tile(w, point)?.h ?? 0) > 0 || (swim && shelf(tile(w, point))))
     return w.config.planet ? { x: wrap(point.x, w.config.size), z: point.z } : point
   let best = Infinity,
     center: Point | undefined
@@ -147,7 +157,7 @@ export function landing(w: World, point: Point): Point | undefined {
 export function spawn(w: World, count: number, point?: Point, species = 0) {
   const total = Math.min(Math.floor(count), POPULATION_LIMIT - w.people.length)
   if (total <= 0) return
-  const center = point && landing(w, point)
+  const center = point && landing(w, point, movement(w, { species }).swim)
   if (point && !center) return
   const villages = center ? [settlement(w, center)] : w.villages
   if (center) establish(w, villages[0])
@@ -167,7 +177,7 @@ export function spawn(w: World, count: number, point?: Point, species = 0) {
     const spread = center
       ? Math.min(3, Math.sqrt(i) * 0.55)
       : Math.min(7, 1.6 + Math.sqrt(i / villages.length))
-    const at = spread ? nearby(w, center ?? v, spread) : (center ?? v)
+    const at = spread ? nearby(w, center ?? v, spread, movement(w, { species })) : (center ?? v)
     const years =
       initial && w.config.start === 'village' && i >= villages.length * 2
         ? 6 + random(w) * 51
@@ -230,6 +240,7 @@ interface Community {
   woodYield: number
   herbalism: boolean
   fields: number
+  water: number
 }
 
 function community(w: World, v: Village): Community {
@@ -256,6 +267,10 @@ function community(w: World, v: Village): Community {
     woodYield: 0.18 + 0.35 * clamp(timber / 12),
     herbalism: v.tech.includes('Herbalism'),
     fields,
+    water: water(
+      v,
+      buildings.some((b) => b.kind === 'Well' && b.progress >= 1)
+    ),
   }
 }
 
@@ -275,6 +290,12 @@ function profession(w: World, c: Community, p: Person) {
       jobs.push('Priest')
     if (c.buildings.some((b) => b.kind === 'Workshop' && b.progress >= 1)) jobs.push('Artisan')
     if (c.foodDays < 2) return 'Forager'
+    const own = p.life.preference
+    if (keeps(c.v, 'calling') && (jobs.includes(own) || own === 'Forager' || own === 'Scholar'))
+      return own
+    const returns = c.v.society?.returns
+    if (returns && keeps(c.v, 'assigned'))
+      return jobs.reduce((a, b) => ((returns[b] ?? 0) > (returns[a] ?? 0) ? b : a))
     return chooseRole(p, jobs, pick(w, jobs), c.v.society?.returns)
   }
   if (p.trait === 'Devout' && c.buildings.some((b) => b.kind === 'Temple' && b.progress >= 1))
@@ -310,9 +331,9 @@ function seek(w: World, c: Community, p: Person, gather: boolean) {
             : false
     )
     const b = site ?? pick(w, c.buildings)
-    return nearby(w, b, 1.15)
+    return nearby(w, b, 1.15, movement(w, p))
   }
-  return nearby(w, c.v, p.age < workAge ? 3 : 7)
+  return nearby(w, c.v, p.age < workAge ? 3 : keeps(c.v, 'apart') ? 14 : 7, movement(w, p))
 }
 
 function work(
@@ -326,7 +347,7 @@ function work(
   displace(w, p, obstacles, false)
   const adult = p.age >= workAge
   // The working day is a local custom. Children keep their own hours.
-  const toil = adult ? (c.v.society?.toil ?? 1) : 1
+  const toil = adult ? workday(c.v) : 1
   if (p.age === workAge || p.prophet || (adult && ((p.id + w.day) % 30 === 0 || p.job === 'Child'))) {
     const role = profession(w, c, p)
     if (p.life && p.job !== role && role === p.life.preference)
@@ -385,6 +406,8 @@ function work(
     clamp(p.genes.strength, 0.1, 3) *
     (p.trait === 'Industrious' ? 1.12 : 1) *
     toil *
+    // Shared savings weaken the reason to strain, least for those who feel for others.
+    (keeps(c.v, 'commons') ? 1 - 0.3 * (1 - (p.life?.empathy ?? 0.5)) : 1) *
     toolRate(c.v)
   if (c.v.wood < Math.max(80, c.residents.length * 3)) {
     c.v.wood += c.woodYield * vigor * (p.job === 'Woodcutter' ? 1.35 : 1)
@@ -423,7 +446,14 @@ function physiology(w: World, c: Community, p: Person, ration: number) {
   let damage = starvation + stress * 0.28 + Math.max(0, 15 - w.oxygen) * 0.9
   const elderly = Math.max(0, p.age / YEAR - p.genes.lifespan)
   damage += elderly * 0.8
-  const diseaseRisk = 0.0011 * (1 + 2 * (1 - shelter) + p.hunger / 50) * (c.herbalism ? 0.45 : 1)
+  const drying = parched(w, p, c.water)
+  damage += drying * 4
+  const diseaseRisk =
+    0.0011 *
+    (1 + 2 * (1 - shelter) + p.hunger / 50) *
+    (c.herbalism ? 0.45 : 1) *
+    (keeps(c.v, 'halls') ? 1.6 : 1) *
+    (keeps(c.v, 'baths') ? 0.75 : 1)
   const illness = w.disease && random(w) < diseaseRisk / Math.max(0.1, p.genes.resistance)
   if (illness) {
     damage += c.herbalism ? 8 : 18
@@ -438,9 +468,11 @@ function physiology(w: World, c: Community, p: Person, ration: number) {
         ? 'thin air'
         : stress
           ? 'exposure'
-          : elderly
-            ? 'old age'
-            : 'illness'
+          : drying > 0.1
+            ? 'drying out'
+            : elderly
+              ? 'old age'
+              : 'illness'
   if (p.hunger > 55) {
     p.faith = clamp(p.faith + (p.trait === 'Devout' ? 0.4 : -0.45), -100, 100)
     p.thought = p.faith > 20 ? 'Please, let us find enough to eat.' : 'Why leave us to starve?'
@@ -672,7 +704,8 @@ export function peopleDay(w: World) {
       work(w, c, p, obstacles, body)
       const intake =
         (p.age < workAge ? 0.5 : 1) * p.genes.metabolism * diet(w, p) * (p.pregnant ? 1.1 : 1)
-      p.hunger += 20 * intake
+      const sun = basking(w, p) * (keeps(c.v, 'noon') ? 1.25 : 1)
+      p.hunger = Math.max(0, p.hunger + 20 * intake * (1 - sun))
       need += appetite(w, p)
     }
     if (c.v.frozen) continue

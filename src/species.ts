@@ -1,5 +1,6 @@
 import { YEAR, clamp, log, tile, type Genes, type Person, type Point, type World } from './model'
 import { progression } from './divine'
+import { shelf } from './biology'
 import { POPULATION_LIMIT, spawn } from './people'
 
 /** A lineage shares body traits. Its gene values are founder means, not living individuals' genes. */
@@ -16,6 +17,9 @@ export type Species = {
   appetite?: number
   flight?: boolean
   amphibious?: boolean
+  company?: number
+  sunlight?: boolean
+  moist?: boolean
 }
 
 export const human: Species = {
@@ -100,6 +104,8 @@ export function design(w: World, s: Species, count: number, point: Point): strin
   const values = { ...s.genes, comfort, speed, sleep, stature }
   const { appetite = 1 } = s
   if (!Number.isFinite(appetite) || appetite < 0 || appetite > 3) return 'Set appetite between 0 and 3.'
+  const { company = 1 } = s
+  if (!Number.isFinite(company) || company < 0 || company > 3) return 'Set company between 0 and 3.'
   for (const trait of traits) {
     const [min, max] = speciesRanges[trait]
     const value = values[trait]
@@ -110,8 +116,13 @@ export function design(w: World, s: Species, count: number, point: Point): strin
   if (room <= 0) return 'The population limit has been reached.'
   if (!Number.isInteger(count) || count < 1 || count > room)
     return 'Choose a whole number of founders from 1 to ' + room + '.'
-  if (!Number.isFinite(point?.x) || !Number.isFinite(point?.z) || (tile(w, point)?.h ?? 0) < 1)
+  if (!Number.isFinite(point?.x) || !Number.isFinite(point?.z))
     return 'Choose a land tile for the founders.'
+  const site = tile(w, point)
+  if (!site || (site.h < 1 && !(s.amphibious && shelf(site))))
+    return s.amphibious
+      ? 'Choose land or shallow sea for the founders.'
+      : 'Choose a land tile for the founders.'
 }
 
 export function createSpecies(w: World, s: Species, count: number, point: Point): void {

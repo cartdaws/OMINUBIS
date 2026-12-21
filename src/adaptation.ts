@@ -1,3 +1,4 @@
+import { company, mouths } from './biology'
 import { fields, housing } from './eras'
 import { remember } from './life'
 import { laws, type Market } from './markets'
@@ -14,7 +15,7 @@ import {
 } from './model'
 import { civics, relation, unsettle } from './politics'
 import { localTemperature } from './sim'
-import { intelligible, society } from './society'
+import { customs, intelligible, keep, keeps, society, workday, type Custom } from './society'
 import { adaptations } from './species'
 
 // Societies are not told what works. Residents feel their own needs, people who
@@ -41,6 +42,8 @@ export type Adaptation = {
   trial?: Trial
   rested: number
   factions: Faction[]
+  /** How well each need is met on average, as neighbors hear it. */
+  climate?: Reading
   /** Average change residents felt, by need and option. */
   memory: Partial<Record<Need, Record<Option, { effect: number; trials: number }>>>
   record: { day: number; option: Option; kept: boolean; yes: number; no: number }[]
@@ -58,7 +61,16 @@ export const titles: Record<Need, string> = {
 }
 
 // ——— What a resident lacks ———
-export type Setting = { beds: number; safety: number; coins: number; toil: number }
+export type Setting = {
+  beds: number
+  safety: number
+  coins: number
+  toil: number
+  /** Coins that would feed one ordinary body through a season. */
+  living: number
+  /** Residents relative to the space they share. */
+  crowd: number
+}
 export function setting(w: World, v: Village, people: Person[]): Setting {
   const n = people.length || 1
   return {
@@ -68,7 +80,13 @@ export function setting(w: World, v: Village, people: Person[]): Setting {
     coins:
       people.reduce((sum, p) => sum + (p.coins ?? 0), 0) /
       (people.filter((p) => p.age >= 18 * YEAR).length || 1),
-    toil: v.society?.toil ?? 1,
+    // Standing watch costs sleep.
+    toil: workday(v) * (keeps(v, 'watch') ? 1.08 : 1),
+    living: v.market?.freeMeals ? 0 : 0.05 * v.price * 30,
+    crowd:
+      (people.length / (keeps(v, 'apart') ? 240 : 90)) *
+      (keeps(v, 'halls') ? 1.3 : 1) *
+      (keeps(v, 'feasts') ? 1.15 : 1),
   }
 }
 /** Satisfaction from 0 to 1, read from the body and circumstances of one person. */
@@ -83,14 +101,22 @@ export function feel(w: World, p: Person, s: Setting): Reading {
       ? 0
       : s.toil * adaptations(w, p).energy * (1 + Math.max(0, p.age / YEAR - 45) / 60)
   const friends = life?.bonds.filter((b) => b.affinity >= 25).length ?? 2
+  const social = company(w, p)
+  // A purse is judged against the neighbors' purses and against what this body must buy.
+  const upkeep = s.living * mouths(w, [p])
+  const relative = s.coins > 0.01 ? clamp(0.3 + (0.7 * (p.coins ?? 0)) / s.coins) : 1
+  const afford = upkeep > 0 ? clamp((p.coins ?? 0) / upkeep) : 1
   return {
     Food: clamp(1 - p.hunger / 70),
     Health: clamp(p.health / 100),
     Rest: clamp(p.energy / 40) * clamp(1.6 - 0.75 * strain),
     Shelter: s.beds + (1 - s.beds) * 0.7 * mild,
     Safety: s.safety,
-    Belonging: clamp(friends / 3 + (p.partner ? 0.3 : 0) - (life?.grief ?? 0) / 40),
-    Means: s.coins > 0.01 ? clamp(0.3 + (0.7 * (p.coins ?? 0)) / s.coins) : 1,
+    Belonging: clamp(
+      (social ? (friends / 3 + (p.partner ? 0.3 : 0)) / social : 1.35 - s.crowd) -
+        (life?.grief ?? 0) / 40
+    ),
+    Means: (relative + afford) / 2,
     Purpose: !life || p.job === life.preference ? 1 : 0.35 + 0.65 * (life.skills[p.job] ?? 0),
   }
 }
@@ -171,6 +197,12 @@ const compile = (): Practice[] => [
   civic('militia', 'pay a standing militia'),
   hours('shorter', 'work shorter days', 0.75),
   hours('longer', 'work longer days', 1.25),
+  ...(Object.keys(customs) as Custom[]).map((key): Practice => ({
+    key,
+    name: customs[key],
+    active: (_w, v) => keeps(v, key),
+    set: (w, v, on) => keep(w, v, key, on),
+  })),
   {
     key: 'school',
     name: 'keep a school',
@@ -331,6 +363,7 @@ export function adaptationDay(w: World) {
     const readings = new Map(adults.map((p) => [p.id, experience(w, p, s)]))
     const a = (v.adaptation ??= { rested: w.day, factions: [], memory: {}, record: [] })
     observe(w, v, adults, readings)
+    a.climate = climate([...readings.values()])
     a.factions = adults.length < 6 ? [] : gather(adults, readings)
     for (const f of a.factions) if (f.met < 0.6) unsettle(v, f.share * (0.6 - f.met) * 4)
     if (a.trial) {

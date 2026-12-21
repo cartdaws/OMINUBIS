@@ -715,6 +715,9 @@ panel.onsubmit = async (ev) => {
     abundance: f.has('abundance'),
     flight: f.has('flight'),
     amphibious: f.has('amphibious'),
+    company: value('company'),
+    sunlight: f.has('sunlight'),
+    moist: f.has('moist'),
   }
   if (JSON.stringify(premise) !== JSON.stringify(natural)) config.nature = premise
   try {

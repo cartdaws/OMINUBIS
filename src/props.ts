@@ -1,7 +1,7 @@
 // Miniatures are built from local-space blocks. Keep permanent structures in one
 // instance buffer, inhabitants in another and only rebuild the former on edits.
 import * as T from 'three'
-import { movement } from './biology'
+import { movement, seabed } from './biology'
 import {
   RISE,
   YEAR,
@@ -47,6 +47,9 @@ function imageX(n: number, x: number, center: number) {
   return n ? x + n * Math.round((center - x) / n) : x
 }
 const height = (w: World, p: Point) => (tile(w, p)?.h ?? 0) * RISE
+// Submerged towns are drawn a little below the surface, whatever their true depth.
+export const BED = -2.45
+export const near = 3
 // Walls and roofs of engineered, industrial and electric towns.
 const eraWalls = [0xd9d2c3, 0xb5614a, 0xe9eef0],
   eraRoofs = [
@@ -208,13 +211,129 @@ class Architecture {
         }
       }
   }
+  /** Sand and coral under and around a submerged town, seen through clear water. */
+  floor(w: World, cells: Map<number, number>) {
+    const b = this.b,
+      n = w.config.size
+    for (const [key, x] of cells) {
+      const z = Math.floor(key / n)
+      this.seed = (key + 11) * 7919
+      const y = BED - 0.12 * this.random()
+      b.at(x, y, z)
+      b.box(
+        0,
+        -0.2,
+        0,
+        1,
+        0.4,
+        1,
+        [0xe6d3a0, 0xdcc48d, 0xf0dfb2, 0xd0bd92][Math.floor(this.random() * 4)]
+      )
+      const r = this.random()
+      const dx = this.random() * 0.6 - 0.3,
+        dz = this.random() * 0.6 - 0.3
+      if (r < 0.12)
+        for (let i = 0; i < 4; i++)
+          b.box(
+            dx + 0.05 * Math.sin(i * 2),
+            0.12 + i * 0.2,
+            dz,
+            0.07,
+            0.22,
+            0.12,
+            i % 2 ? 0x4f8f3a : 0x6fae46
+          )
+      else if (r < 0.22) {
+        const c = [0xf2766b, 0xf7a35c, 0xc77bd8, 0xf5d06a][Math.floor(this.random() * 4)]
+        b.box(dx, 0.12, dz, 0.12, 0.24, 0.12, c)
+        b.box(dx + 0.1, 0.24, dz, 0.1, 0.2, 0.1, c)
+        b.box(dx - 0.09, 0.2, dz + 0.05, 0.09, 0.16, 0.09, c)
+      }
+    }
+  }
+  /** Shell domes, coral towers and kelp rows. Rounded walls carry the weight of the water. */
+  private reef(kind: Building['kind'], id: number) {
+    const b = this.b
+    const shell = [0xf4e6d4, 0xf7cfc0, 0xd9e8e6, 0xf3dcae][id % 4],
+      trim = [0xe58f7b, 0x4fa7a5, 0xd98cb3, 0xe8b04e][id % 4]
+    const dome = (x: number, z: number, r: number, h: number, wall = shell, base = 0) => {
+      const n = 6
+      for (let i = 0; i < n; i++) {
+        const s = 2 * r * Math.sqrt(1 - ((i + 0.35) / n) ** 2)
+        const y = base + (h * (i + 0.5)) / n
+        b.box(x, y, z, s, h / n + 0.01, s * 0.72, wall)
+        b.box(x, y, z, s * 0.72, h / n + 0.012, s, wall)
+      }
+      b.box(x, base + 0.05, z, r * 2.06, 0.1, r * 1.6, trim)
+      b.box(x, base + 0.05, z, r * 1.6, 0.1, r * 2.06, trim)
+    }
+    const port = (x: number, y: number, z: number, side = false) => {
+      b.box(x, y, z, side ? 0.05 : 0.27, 0.27, side ? 0.27 : 0.05, trim)
+      b.box(x, y, z, side ? 0.08 : 0.18, 0.18, side ? 0.18 : 0.08, 0xffe9a8)
+    }
+    switch (kind) {
+      case 'Farm':
+        for (let i = -3; i <= 3; i++) {
+          b.box(i * 0.36, 0.04, 0, 0.12, 0.08, 2.4, bark)
+          for (let j = -4; j <= 4; j++)
+            for (let k = 0; k < 3; k++)
+              b.box(
+                i * 0.36 + 0.05 * Math.sin(j + k * 2),
+                0.16 + k * 0.22,
+                j * 0.27,
+                0.1,
+                0.24,
+                0.16,
+                [0x3f7f3a, 0x5a9c3d, 0x86bf4c][k]
+              )
+        }
+        return
+      case 'Well':
+        // A vent that keeps warm water moving through the town.
+        dome(0, 0, 0.5, 0.45, rock)
+        for (let k = 0; k < 4; k++)
+          b.box(0.04 * Math.sin(k * 2), 0.55 + k * 0.24, 0, 0.12, 0.12, 0.12, 0xdff8ff)
+        return
+      case 'Market':
+        for (const i of sign) for (const j of sign) b.box(i * 0.85, 0.5, j * 0.65, 0.12, 1, 0.12, trim)
+        dome(0, 0, 1.1, 0.45, 0xf7b7a0, 1)
+        for (const i of [-0.5, 0, 0.5])
+          b.box(i, 0.2, 0.2, 0.36, 0.3, 0.5, [0xf2766b, 0xf5d06a, 0x7fd0c4][Math.round(i * 2) + 1])
+        return
+      case 'Tower':
+      case 'Windmill':
+        for (let k = 0; k < 6; k++) dome(0, 0, 0.72 - k * 0.07, 0.34, k % 2 ? trim : shell, k * 0.27)
+        port(0, 0.9, 0.55)
+        return
+      case 'Temple':
+        dome(0, 0, 1.15, 1.25)
+        dome(0, 0, 0.45, 0.6, trim, 1.15)
+        b.box(0, 1.85, 0, 0.2, 0.2, 0.2, gold, Math.PI / 4)
+        for (const i of sign) dome(i * 1, 0.55, 0.35, 0.8)
+        break
+      default:
+        dome(-0.12, 0, 0.85, kind === 'Workshop' ? 0.95 : 1.05)
+        dome(0.72, 0.45, 0.42, 0.55, trim)
+    }
+    for (const i of [-0.4, 0.15]) port(i, 0.45, 0.88)
+    port(-0.95, 0.45, 0, true)
+    b.box(-0.12, 0.25, 0.86, 0.3, 0.46, 0.08, shadow)
+    this.lamps.base.copy(b.base)
+    for (const i of [-0.4, 0.15]) this.lamps.box(i, 0.45, 0.94, 0.2, 0.2, 0.01, 0xffd77a)
+  }
   build(w: World, item: Building, x: number) {
     const { z, id, kind, progress } = item
     this.era = item.era ?? 0
     this.seed = id * 3137 + item.x * 211 + z
     this.v = item.village
     const y = height(w, item)
-    if (y <= 0) return
+    if (y <= 0) {
+      this.angle = half * (id % 4)
+      this.b.at(x, BED, z, this.angle, 1, item.ruin ? 0.4 : progress < 1 ? 0.15 + progress * 0.85 : 1)
+      if (item.ruin) this.rubble()
+      else this.reef(kind, id)
+      return
+    }
     this.angle =
       kind === 'Windmill'
         ? Math.PI / 12
@@ -651,6 +770,8 @@ export class Props {
   private town: Architecture
   private world?: World
   private projected = new Map<number, number>()
+  /** Sea cells close enough to a submerged building to look through, with their drawn column. */
+  private shallows = new Map<number, number>()
   private revision = ''
   private poses = new Map<number, Walker>()
   private visible = new Set<number>()
@@ -759,7 +880,13 @@ export class Props {
     // Flight is only visible in motion. Swimmers sit low in the water.
     const move = movement(w, p)
     const ground = height(w, pose)
-    const aloft = move.fly && (d > 0.25 || ground <= 0) ? 1.15 + 0.12 * Math.sin(time * 3 + id) : 0
+    const cell = tile(w, p)
+    const aloft =
+      move.fly && (d > 0.25 || ground <= 0)
+        ? 1.15 + 0.12 * Math.sin(time * 3 + id)
+        : cell && this.shallows.has(cell.z * w.config.size + cell.x)
+          ? BED + 0.5 + 0.12 * Math.sin(time * 1.7 + id)
+          : 0
     pose.lift = (pose.lift ?? 0) + (aloft - (pose.lift ?? 0)) * (dt === -1 ? 1 : Math.min(1, dt * 3))
     pose.y = (ground > 0 ? ground : move.fly ? 0 : -0.24) + pose.lift
     const { x, y, z, angle } = pose
@@ -868,12 +995,20 @@ export class Props {
       this.town = new Architecture(this.houses, this.lamps)
       this.town.roads(w, project)
       this.projected.clear()
+      this.shallows.clear()
       for (const structure of w.buildings) {
         const x = project(structure)
         if (x === undefined) continue
+        if (seabed(tile(w, structure)))
+          for (let dz = -near; dz <= near; dz++)
+            for (let dx = -near; dx <= near; dx++) {
+              const t = tile(w, { x: structure.x + dx, z: structure.z + dz })
+              if (seabed(t)) this.shallows.set(t!.z * w.config.size + t!.x, x + dx)
+            }
         this.projected.set(structure.id, x)
         this.town.build(w, structure, x)
       }
+      this.town.floor(w, this.shallows)
       this.houses.finish()
       this.lamps.finish()
     }
@@ -971,7 +1106,7 @@ export class Props {
     for (const b of w.buildings) {
       const x = this.projected.get(b.id)
       if (x === undefined) continue
-      const y = height(w, b),
+      const y = seabed(tile(w, b)) ? BED : height(w, b),
         r = b.kind === 'Well' ? 0.593 : b.kind === 'Farm' ? 1.323 : 0.94
       bounds.min.set(x - r, y, b.z - r)
       bounds.max.set(x + r, y + blockHeights[b.kind] * (0.18 + 0.82 * b.progress), b.z + r)

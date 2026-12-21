@@ -129,6 +129,13 @@ export function lawsOfNature(w: World) {
       'Movement',
       [n.flight && 'Flight', n.amphibious && 'Amphibious'].filter(Boolean).join(' · ') || 'On foot'
     ) +
+    row('Company', n.company ? (n.company > 1 ? 'Craved' : 'Natural') : 'Solitary by nature') +
+    row(
+      'Other needs',
+      [n.sunlight && 'Feeds on sunlight', n.moist && 'Dries out without water']
+        .filter(Boolean)
+        .join(' · ') || 'None'
+    ) +
     '<div class="flex">' +
     command(
       n.appetite ? 'Remove the need for food' : 'Restore natural appetites',
@@ -149,6 +156,21 @@ export function lawsOfNature(w: World) {
       n.amphibious ? 'Return humanity to the land' : 'Let humanity live from the sea',
       n.amphibious ? 'End sea life' : 'Grant sea life',
       'Globe'
+    ) +
+    command(
+      n.company === 1 ? 'Make humanity solitary' : 'Restore the need for company',
+      n.company === 1 ? 'Make solitary' : 'Restore company',
+      'Users'
+    ) +
+    command(
+      n.sunlight ? 'End feeding on sunlight' : 'Let bodies feed on sunlight',
+      n.sunlight ? 'End sun feeding' : 'Feed on sunlight',
+      'Sun'
+    ) +
+    command(
+      n.moist ? 'Free bodies from water' : 'Bind bodies to water',
+      n.moist ? 'Free from water' : 'Bind to water',
+      'CloudRain'
     ) +
     '</div>'
   )

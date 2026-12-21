@@ -12,7 +12,7 @@ import {
   type Field,
 } from './eras'
 import { gridDistance } from './civ'
-import { affinity, remember } from './life'
+import { acquaint, affinity, remember } from './life'
 import {
   YEAR,
   clamp,
@@ -40,6 +40,39 @@ type Firm = {
 }
 type Work = { title: string; form: string; by: string; day: number }
 export type Tongue = { name: string; sounds: number[]; origin: number[] }
+/** Shared ways of living. Each has a material effect and a cost. None is good for every body. */
+export const customs = {
+  calling: 'let everyone follow their own calling',
+  assigned: 'assign work where it pays most',
+  commons: 'hold all savings in common',
+  feasts: 'gather for monthly feasts',
+  apart: 'live spread out from one another',
+  halls: 'share great halls',
+  watch: 'keep a night watch',
+  baths: 'keep public baths',
+  noon: 'rest in the noon sun',
+} as const
+export type Custom = keyof typeof customs
+export const keeps = (v: Village, k: Custom) => !!v.society?.customs?.includes(k)
+const rivals: Partial<Record<Custom, Custom>> = {
+  calling: 'assigned',
+  assigned: 'calling',
+  apart: 'halls',
+  halls: 'apart',
+}
+export function keep(w: World, v: Village, k: Custom, on: boolean) {
+  const s = society(w, v)
+  const rest = (s.customs ?? []).filter((c) => c !== k && !(on && c === rivals[k]))
+  if (on) rest.push(k)
+  if (rest.length) s.customs = rest
+  else delete s.customs
+}
+/** Part of the day people spend working, after customs take their share. */
+export const workday = (v: Village) => (v.society?.toil ?? 1) * (keeps(v, 'noon') ? 0.92 : 1)
+/** Damp air and drinking water in reach of every resident. */
+export const water = (v: Village, well: boolean) =>
+  (well ? 0.1 : 0) + (v.tech.includes('Irrigation') ? 0.05 : 0) + (keeps(v, 'baths') && well ? 0.2 : 0)
+
 export type Society = {
   tongue: Tongue
   firms: Firm[]
@@ -50,6 +83,7 @@ export type Society = {
   returns?: Record<string, number>
   /** Length of the working day relative to custom. */
   toil?: number
+  customs?: Custom[]
   focus?: Field
   decreed?: boolean
   currency?: { name: string; value: number }
@@ -200,7 +234,8 @@ function vacancies(v: Village, sites: Building[]) {
   })
 }
 const founder = (v: Village, people: Person[], stake: number) =>
-  people
+  // Nobody can risk savings that belong to everyone.
+  (keeps(v, 'commons') ? [] : people)
     .filter(
       (p) => adult(p) && (p.coins ?? 0) >= stake && !v.society?.firms.some((f) => f.owner === p.id)
     )
@@ -309,6 +344,34 @@ function unify(w: World, v: Village, u: Village) {
   )
 }
 
+// ——— Customs ———
+function observances(w: World, v: Village, people: Person[]) {
+  if (keeps(v, 'commons')) {
+    const adults = people.filter(adult)
+    const share = savings(adults) / (adults.length || 1)
+    for (const p of adults) p.coins = share
+  }
+  if (keeps(v, 'watch')) v.stability = clamp(v.stability + 1.2, 0, 100)
+  // Baths burn timber for warm water and close when it runs out.
+  if (keeps(v, 'baths')) {
+    const fuel = 0.1 * people.length
+    if (v.wood < fuel) keep(w, v, 'baths', false)
+    else v.wood -= fuel
+  }
+  if (keeps(v, 'feasts') && w.day % 30 === 0) {
+    const eaters = mouths(w, people)
+    if (v.food < 4 * eaters) return
+    v.food -= 0.5 * eaters
+    if (v.flow?.day === w.day) v.flow.meals += 0.5 * eaters
+    const guests = people.filter((p) => p.life && p.age >= 6 * YEAR && p.action !== 'Migrating')
+    for (const p of guests) {
+      p.hunger = Math.max(0, p.hunger - 10)
+      const q = guests[hash(`${p.id}/${w.day}/feast`) % guests.length]
+      if (q !== p) acquaint(w, p, q, 6)
+    }
+  }
+}
+
 // ——— Art ———
 /** Works are performed for the people nearby, who grow closer and grieve less. */
 function compose(w: World, v: Village, makers: Person[]) {
@@ -373,6 +436,7 @@ export function societyDay(w: World) {
     if (v.tech.includes('Medicine'))
       for (const p of people) if (p.hunger < 40) p.health = clamp(p.health + 4, 0, 100)
     for (const home of households(people)) pool(home)
+    observances(w, v, people)
     business(w, v, people, sites)
     coinage(w, v, people, sites)
     invent(
@@ -515,6 +579,7 @@ export function reportSociety(w: World, v: Village): string {
     row('Language', s.tongue.name) +
     row('Tools per adult', s.tools.toFixed(2)) +
     (s.toil ? row('Working day', s.toil > 1 ? 'Longer' : 'Shorter') : '') +
+    (s.customs?.length ? '<p>' + safe(s.customs.map((k) => customs[k]).join(' · ')) + '</p>' : '') +
     '<h3>Households & business</h3>' +
     row('Households', homes.length) +
     (total > 0 ? row('Held by richest tenth', Math.round((100 * top) / total) + '%') : '') +

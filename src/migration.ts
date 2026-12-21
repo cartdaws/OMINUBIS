@@ -9,7 +9,18 @@ import {
   type Village,
   type World,
 } from './model'
-import { mouths, passable, range, reachable, reserves, together, type Movement } from './biology'
+import type { Need } from './adaptation'
+import {
+  mouths,
+  passable,
+  range,
+  reachable,
+  reserves,
+  shelf,
+  soil,
+  together,
+  type Movement,
+} from './biology'
 import { housing as beds } from './eras'
 import { relation } from './politics'
 import { traffic } from './territory'
@@ -74,12 +85,12 @@ function explore(
 
 function landing(w: World, p: Point, move: Movement) {
   const center = tile(w, p)
-  if (!center || center.h < 1) return
+  if (!center || (center.h < 1 && !(move.swim && shelf(center)))) return
   const busy = (t: Tile) => w.buildings.some((b) => b.kind !== 'Farm' && tile(w, b) === t)
   if (!busy(center)) return center
   for (const [dx, dz] of directions) {
     const t = tile(w, { x: center.x + dx, z: center.z + dz })
-    if (t && t.h > 0 && passable(move, center, t) && !busy(t)) return t
+    if (t && (t.h > 0 || move.swim) && passable(move, center, t) && !busy(t)) return t
   }
 }
 
@@ -131,11 +142,9 @@ function choose(w: World, v: Village) {
   return families.sort((a, b) => score(b) - score(a))[0]
 }
 
-function available(w: World, t: Tile) {
+function available(w: World, t: Tile, move: Movement) {
   return (
-    t.h > 0 &&
-    t.moisture > 0.16 &&
-    t.fertility > 0.32 &&
+    (t.h > 0 ? t.moisture > 0.16 && t.fertility > 0.32 : move.swim && shelf(t)) &&
     t.food > 4 &&
     t.biome !== 'ice' &&
     w.villages.every((v) => gridDistance(w, v, t) > 24) &&
@@ -150,19 +159,19 @@ function frontier(w: World, v: Village, move: Movement, p?: Point) {
   if (!start || !canExpand(w)) return
   if (p) {
     const site = architectSite(w, 'House', p)
-    return site && site.owner.id === w.nextId && available(w, site.lot) ? site.lot : undefined
+    return site && site.owner.id === w.nextId && available(w, site.lot, move) ? site.lot : undefined
   }
   const candidates: { t: Tile; score: number }[] = []
   explore(w, move, start, 42 * range(move), (t, d) => {
-    if (d >= 24 && available(w, t)) {
-      const score = 2 * t.fertility + t.moisture + 0.006 * t.food - 0.024 * d
+    if (d >= 24 && available(w, t, move)) {
+      const score = 2 * soil(t) + t.moisture + 0.006 * t.food - 0.024 * d
       candidates.push({ t, score })
     }
     return false
   })
   for (const { t } of candidates.sort((a, b) => b.score - a.score).slice(0, 32)) {
     const site = architectSite(w, 'House', t)
-    if (site && site.owner.id === w.nextId && available(w, site.lot)) return site.lot
+    if (site && site.owner.id === w.nextId && available(w, site.lot, move)) return site.lot
   }
 }
 
@@ -170,7 +179,14 @@ function housing(w: World, v: Village) {
   return beds(v, w.buildings)
 }
 
-function destination(w: World, from: Village, group: Person[], reason: string, chosen?: Village) {
+function destination(
+  w: World,
+  from: Village,
+  group: Person[],
+  reason: string,
+  chosen?: Village,
+  want?: Need
+) {
   const suitable = []
   const move = together(w, group)
   for (const v of w.villages) {
@@ -189,10 +205,19 @@ function destination(w: World, from: Village, group: Person[], reason: string, c
     const meals = reserves(v.food, (n * mouths(w, group)) / group.length),
       space = housing(w, v) / n
     if (!chosen && (meals < 4 || space < 0.75 || v.stability < 40)) continue
+    // Word of how neighbors live decides where a dissatisfied family looks first.
+    const gain = want
+      ? (v.adaptation?.climate?.[want] ?? 0) - (from.adaptation?.climate?.[want] ?? 0)
+      : 0
+    if (want && gain < 0.1) continue
     suitable.push({
       v,
       score:
-        Math.min(20, meals) + 10 * Math.min(1, space) + v.stability / 4 - gridDistance(w, from, v) * 0.3,
+        Math.min(20, meals) +
+        10 * Math.min(1, space) +
+        v.stability / 4 +
+        30 * gain -
+        gridDistance(w, from, v) * 0.3,
     })
   }
   for (const { v } of suitable.sort((a, b) => b.score - a.score)) {
@@ -337,7 +362,9 @@ export function migrationDay(w: World) {
       n = residents.length
     if (n < 8) continue
     const eaters = mouths(w, residents)
-    const reason =
+    // Any need that most adults find badly unmet is a reason to look elsewhere.
+    const complaint = v.adaptation?.factions.find((f) => f.share > 0.5 && f.met < 0.35)?.need
+    const crisis =
       v.food < 3 * eaters
         ? 'food shortages'
         : v.stability < 38
@@ -345,11 +372,12 @@ export function migrationDay(w: World) {
           : housing(w, v) < n * 0.8
             ? 'crowding'
             : undefined
+    const reason = crisis ?? (complaint && 'a lack of ' + complaint.toLowerCase())
     if (!reason || hash(w.config.seed + '@' + v.id + '/' + w.day) % 100 >= 60) continue
     const family = choose(w, v)
     if (!family || family.length > n / 2) continue
     const trip =
-      destination(w, v, family, reason) ??
+      destination(w, v, family, reason, undefined, crisis ? undefined : complaint) ??
       (family.length >= 2 && n >= 14 && v.food >= eaters && expedition(w, v, family, reason))
     if (trip) depart(w, trip)
   }

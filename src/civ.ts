@@ -1,7 +1,7 @@
-import { carriers, mouths, nature, reserves } from './biology'
+import { carriers, divers, mouths, nature, reserves, seabed, shelf, soil } from './biology'
 import { architecture, buildRate, harvestRate, housing, outputRate, priority } from './eras'
 import { tradeFactor } from './politics'
-import { dealRate, millRate } from './society'
+import { dealRate, keeps, millRate } from './society'
 import { traffic } from './territory'
 import { YEAR, clamp, dist, hash, log, random, tile, worldDistance, wrap } from './model'
 import type { Building, Person, Point, Tile, Village, World } from './model'
@@ -48,6 +48,10 @@ export function nearestVillage(w: World, p: Point): Village {
 // Even a short ocean crossing may separate two islands. Check that local land
 // connects to the settlement via a bounded overland route, allowing river fords.
 function connected(w: World, point: Point, v: Village) {
+  const swim = divers(
+    w,
+    w.people.filter((p) => p.village === v.id)
+  )
   if (worldDistance(w, point, v) > 24 || gridDistance(w, point, v) > 24) return false
   const origin = tile(w, point)
   if (!origin) return false
@@ -57,7 +61,7 @@ function connected(w: World, point: Point, v: Village) {
     if (t.x === v.x && t.z === v.z) return true
     for (const [dx, dz] of neighbors) {
       const u = tile(w, { x: t.x + dx, z: t.z + dz })
-      if (u && !seen.has(u) && (u.h >= 1 || u.river) && gridDistance(w, u, v) <= 26) {
+      if (u && !seen.has(u) && (u.h >= 1 || u.river || swim) && gridDistance(w, u, v) <= 26) {
         seen.add(u)
         queue.push(u)
       }
@@ -139,6 +143,7 @@ function clear(w: World, t: Tile) {
 
 // Join the nearest path by walking from the door. No paths across cliffs, roofs or rivers.
 function connect(w: World, v: Village, b: Building) {
+  if (seabed(tile(w, b))) return
   const occupied = new Set<number>()
   for (const building of w.buildings) {
     for (let dx = -1; dx <= 1; ++dx)
@@ -200,6 +205,12 @@ function chooseLot(
       }
   }
   const roads = new Set(w.villages.flatMap((c) => c.roads.map((p) => key(w, p))))
+  const swim =
+    !initial &&
+    divers(
+      w,
+      w.people.filter((p) => p.village === v.id)
+    )
   const x = Math.round(near.x),
     z = Math.round(near.z)
   let choice: Tile | undefined,
@@ -208,7 +219,15 @@ function chooseLot(
     for (let dz = -radius; dz <= radius; ++dz) {
       const t = tile(w, { x: x + dx, z: z + dz })
       const d = Math.hypot(dx, dz)
-      if (!t || t.h <= 0 || d > radius || d > best + 4 || blocked.has(key(w, t))) continue
+      const wet = swim && shelf(t)
+      if (
+        !t ||
+        (t.h <= 0 && !wet) ||
+        d > radius ||
+        (d > best + 4 && !keeps(v, 'apart')) ||
+        blocked.has(key(w, t))
+      )
+        continue
       // Reserve neighboring settlements' land. Established masons can terrace mild slopes.
       if ((initial || !complete) && w.villages.length > 1) {
         const range = deltaX(w, v.x, t.x) ** 2 + (t.z - v.z) ** 2
@@ -224,7 +243,7 @@ function chooseLot(
           const neighbor = tile(w, { x: t.x + i, z: t.z + j })
           if (
             !neighbor ||
-            neighbor.h < 1 ||
+            (wet ? !seabed(neighbor) : neighbor.h < 1) ||
             Math.abs(neighbor.h - t.h) > tolerance ||
             roads.has(key(w, neighbor))
           )
@@ -238,8 +257,13 @@ function chooseLot(
       let score = d + grading * 0.35
       if (!complete) {
         score += trees * 0.55 + random(w) * 1.5
-        if (kind === 'Farm') score -= 2 * (t.moisture + t.fertility)
-        else if (neighbors.some(([i, j]) => roads.has(key(w, { x: t.x + i * 2, z: t.z + j * 2 }))))
+        if (kind === 'Farm') score -= 2 * (t.moisture + soil(t))
+        else if (kind === 'House' && keeps(v, 'apart')) {
+          // Leave a clearing around every home, at the price of a longer walk.
+          let gap = 9
+          for (const b of w.buildings) if (b.village === v.id) gap = Math.min(gap, gridDistance(w, b, t))
+          score -= 2 * gap
+        } else if (neighbors.some(([i, j]) => roads.has(key(w, { x: t.x + i * 2, z: t.z + j * 2 }))))
           score -= 1.8
       }
       if (score < best) {
@@ -552,7 +576,7 @@ function economy(w: World, v: Village, people: Person[]) {
         v.flow.farms++
         v.flow.waterFactor += wet
       }
-      crops += heat * wet * (0.45 + 0.65 * t.fertility) * (8 + (v.tech.includes('Husbandry') ? 1.5 : 0))
+      crops += heat * wet * (0.45 + 0.65 * soil(t)) * (8 + (v.tech.includes('Husbandry') ? 1.5 : 0))
     }
   const labor = clamp(workers / Math.max(1, 2 * count.Farm))
   const harvest =

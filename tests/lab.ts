@@ -1,6 +1,6 @@
 import { fork } from 'node:child_process'
 import { availableParallelism } from 'node:os'
-import { climate, feel, habits, needs, setting } from '../src/adaptation'
+import { climate, feel, habits, needs, practices, setting } from '../src/adaptation'
 import { nature, type Nature } from '../src/biology'
 import { era } from '../src/eras'
 import { YEAR, planetDefaults, tile } from '../src/model'
@@ -16,6 +16,11 @@ const premises: Record<string, Partial<Nature>> = {
   'double-appetite': { appetite: 2 },
   flight: { flight: true },
   amphibious: { amphibious: true },
+  solitary: { company: 0 },
+  gregarious: { company: 2 },
+  sunfed: { sunlight: true },
+  'water-bound': { moist: true },
+  sleepless: {},
 }
 const option = (name: string, fallback: string) => {
   const i = process.argv.indexOf('--' + name)
@@ -23,6 +28,7 @@ const option = (name: string, fallback: string) => {
 }
 function measure(name: string, seed: string, years: number) {
   const w = createWorld({ ...planetDefaults, size: 256, seed, nature: premises[name] })
+  if (name === 'sleepless') w.noSleep = true
   const activity: Record<string, number> = {}
   let days = 0
   // Sample every ninth day of the last quarter, so no rhythm hides an activity.
@@ -71,6 +77,10 @@ function measure(name: string, seed: string, years: number) {
     offshore: w.people.filter((p) => (tile(w, p)?.h ?? 0) < 1).length,
     institutions: count(towns.flatMap((v) => habits(w, v))),
     needs: climate(readings),
+    // Share of towns living under each institution.
+    shares: Object.fromEntries(
+      practices().map((p) => [p.name, towns.filter((v) => p.active(w, v)).length / (towns.length || 1)])
+    ),
     law: nature(w),
   }
 }
@@ -141,6 +151,36 @@ if (process.argv[2] === '--run') {
       ])
     )
   )
+  // Institutions diverge only if worlds with different premises differ more
+  // than worlds that merely started from different seeds.
+  const gap = (a: Result, b: Result) =>
+    Object.keys(a.shares).reduce((sum, k) => sum + Math.abs(a.shares[k] - b.shares[k]), 0)
+  const average = (list: number[]) => list.reduce((a, b) => a + b, 0) / (list.length || 1)
+  const within = (name: string) =>
+    average(results[name].flatMap((a, i) => results[name].slice(i + 1).map((b) => gap(a, b))))
+  const base = names[0]
+  console.table(
+    Object.fromEntries(
+      names.map((name) => {
+        const across = average(results[name].flatMap((a) => results[base].map((b) => gap(a, b))))
+        const noise = (within(name) + within(base)) / 2
+        return [name, { ['from ' + base]: +across.toFixed(2), 'between seeds': +noise.toFixed(2) }]
+      })
+    )
+  )
+  const share = (name: string, k: string) => mean(results[name], (r) => r.shares[k])
+  for (const name of names) {
+    const list = Object.keys(results[name][0].shares)
+      .map((k) => ({ k, now: share(name, k), was: share(base, k) }))
+      .sort((a, b) => Math.abs(b.now - b.was) - Math.abs(a.now - a.was))
+      .filter((x) => (name === base ? x.now > 0.25 : Math.abs(x.now - x.was) > 0.2))
+      .slice(0, 8)
+      .map(
+        (x) =>
+          `${x.k} ${Math.round(100 * x.now)}%${name === base ? '' : ` (${Math.round(100 * x.was)}%)`}`
+      )
+    console.log(`${name}: ${list.join(' | ')}`)
+  }
   for (const name of names)
     for (const r of results[name]) console.log(`${name}: ${r.era} | ${r.institutions}`)
 }

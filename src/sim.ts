@@ -57,11 +57,13 @@ export function createWorld(config: Config): World {
  * original island temperature indicator. */
 export function localTemperature(w: World, height = 1, z?: number) {
   const season = Math.sin((2 * Math.PI * (w.day - 14)) / YEAR)
-  const lowland = w.temperature - 0.9 * (height - 1)
+  const lowland = w.temperature - 0.9 * (Math.max(height, w.config.planet ? 1 : height) - 1)
   if (!w.config.planet || z === undefined) return lowland + 9 * season
   const north = clamp(1 - (4 * (z + 0.5)) / w.config.size, -1, 1)
   const p = north * north
-  return lowland + 8 - p * (38 + 12 * p * p) + 14 * north * season
+  const air = lowland + 8 - p * (38 + 12 * p * p) + 14 * north * season
+  // Water evens out both seasons and latitudes.
+  return height < 1 ? 14 + (air - 14) / 2 : air
 }
 
 const REGION = 8

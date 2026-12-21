@@ -26,7 +26,7 @@ import {
   type Village,
   type Person,
 } from './model'
-import { natural } from './biology'
+import { marine, natural, seabed, shelf } from './biology'
 import { localTemperature } from './sim'
 import { progression } from './divine'
 import type { SaveInfo } from './storage'
@@ -62,7 +62,15 @@ function premises(c: Config) {
     .map(([v, name]) => `<option value="${v}" ${v === n.appetite ? 'selected' : ''}>${name}</option>`)
     .join(
       ''
-    )}</select></label><div class="checks">${check('abundance', 'Unlimited food', n.abundance)}${check('flight', 'Natural flight', n.flight)}${check('amphibious', 'Amphibious life', n.amphibious)}</div></div>`
+    )}</select></label><div class="checks">${check('abundance', 'Unlimited food', n.abundance)}${check('flight', 'Natural flight', n.flight)}${check('amphibious', 'Amphibious life', n.amphibious)}</div><label>Company<select name="company">${[
+    [1, 'Natural'],
+    [0, 'Solitary'],
+    [2, 'Craves company'],
+  ]
+    .map(([v, name]) => `<option value="${v}" ${v === n.company ? 'selected' : ''}>${name}</option>`)
+    .join(
+      ''
+    )}</select></label><div class="checks">${check('sunlight', 'Feeds on sunlight', n.sunlight)}${check('moist', 'Dries out without water', n.moist)}</div></div>`
 }
 export function genesis(c: Config) {
   function range(
@@ -291,6 +299,7 @@ export function inspect(w: World, s: Selection, following: boolean, tab: TownTab
       (w.config.planet && b.kind !== 'Farm' && !b.ruin ? row('Style', styles[b.era ?? 0]) : '') +
       (b.wear && !b.ruin ? row('Wear', pct(b.wear)) : '') +
       row('Location', b.x + ', ' + b.z) +
+      (seabed(tile(w, b)) ? row('Depth', -tile(w, b)!.h + ' steps below the sea') : '') +
       btn('village:' + v.id, v.name, 'House', 'line') +
       btn('focus', 'Look closer', 'Target', 'line')
     )
@@ -348,7 +357,11 @@ export function inspect(w: World, s: Selection, following: boolean, tab: TownTab
         row('Fertility', pct(t.fertility)) +
         row('Forage', num(t.food)) +
         row('Trees', t.trees)
-      : '') +
+      : seabed(t) && marine(w)
+        ? row('Water temperature', num(localTemperature(w, t.h, t.z)) + '°C') +
+          row('Kelp and shellfish', num(t.food)) +
+          row('Foundations', shelf(t) ? 'Possible' : 'Too deep')
+        : '') +
     `<div class="flex">${btn('focus', 'Explore surface', 'Target', 'chip')}${btn('build', 'Build', 'Hammer', 'chip')}${command('Spawn two humans', 'Create life', 'Users')}${btn('species', 'Species', 'Dna', 'chip')}${command('Create a mountain here', 'Raise mountain', 'Mountain')}${command('Plant a forest here', 'Plant forest', 'TreePine')}</div>`
   )
 }

@@ -102,6 +102,12 @@ function connect(w: World, p: Person, q: Person, change: number, kin = false) {
   if (before > -25 && b.affinity <= -25) remember(w, p, 'Fell out with ' + q.name + ' over our beliefs.')
 }
 
+/** People who share an occasion come to know each other a little. */
+export const acquaint = (w: World, p: Person, q: Person, change: number) => {
+  connect(w, p, q, change)
+  connect(w, q, p, change)
+}
+
 export function bondFamily(w: World, p: Person, q: Person, child = false) {
   if (child) p.life?.children.push(q.id)
   if (!p.frozen) connect(w, p, q, 60, true)

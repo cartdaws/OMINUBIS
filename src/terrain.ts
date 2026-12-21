@@ -532,7 +532,8 @@ export class Terrain {
               t.trees * 4 +
               busy[k] +
               (localTemperature(w, t.h, t.z) < 0 ? 2 : 0) +
-              climate * 4096 + (t.biome ? hash(t.biome) : 0)
+              climate * 4096 +
+              (t.biome ? hash(t.biome) : 0)
             key = Math.imul(key ^ packed ^ k, 16777619)
           }
         if (!anyLand) continue

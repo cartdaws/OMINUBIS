@@ -550,11 +550,11 @@ export function plan(w: World, input: string, target: Selection = {}): Plan {
       return reject(
         `Spawn 1 or more people without exceeding the limit of 2,000. There are ${w.people.length} alive.`
       )
-    const site = landing(w, point)
+    const site = landing(w, point, !!w.nature?.amphibious)
     if (!site) return reject('Create land before placing inhabitants.')
     const owner = settlement(w, site)
     const where =
-      tile(w, point)!.h > 0
+      site.x === point.x && site.z === point.z
         ? place
         : `the nearest shore at (${site.x}, ${site.z}), ${Math.ceil(worldDistance(w, point, site))} tiles from ${place}`
     const action =

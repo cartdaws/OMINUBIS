@@ -104,7 +104,8 @@ export function housing(v: Village, buildings: Building[]) {
   for (const b of buildings)
     if (b.village === v.id && b.kind === 'House' && b.progress >= 1)
       beds += base + 2 * Math.max(0, (b.era ?? 0) - 1)
-  return beds
+  // Shared halls fit more people under the same roof.
+  return v.society?.customs?.includes('halls') ? beds * 1.35 : beds
 }
 
 /** Inquiry comes from curious adults with time left after finding food and rest. */

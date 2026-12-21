@@ -68,7 +68,10 @@ export function editor(w: World, { kind, count, point }: Draft) {
  <div class="duo">${fields.map(slider).join('')}<div class="ration"><small>Adult food demand</small><b id="ration">${ration(kind)}</b></div></div>
  <div class="checks"><label class="slider">Appetite<output>${kind.appetite ?? 1}×</output><input type="range" name="appetite" min="0" max="3" step="0.05" value="${kind.appetite ?? 1}" data-unit="×"></label>
  <label class="check"><input type="checkbox" name="flight" ${kind.flight ? 'checked' : ''}>Natural flight</label>
- <label class="check"><input type="checkbox" name="amphibious" ${kind.amphibious ? 'checked' : ''}>Amphibious</label></div>
+ <label class="check"><input type="checkbox" name="amphibious" ${kind.amphibious ? 'checked' : ''}>Amphibious</label>
+ <label class="slider">Need for company<output>${kind.company ?? 1}×</output><input type="range" name="company" min="0" max="3" step="0.25" value="${kind.company ?? 1}" data-unit="×"></label>
+ <label class="check"><input type="checkbox" name="sunlight" ${kind.sunlight ? 'checked' : ''}>Feeds on sunlight</label>
+ <label class="check"><input type="checkbox" name="moist" ${kind.moist ? 'checked' : ''}>Dries out without water</label></div>
  <small>Positive thermal shifts favor heat. Speed, wakefulness and larger bodies cost food. Maturity is 18 for all species.</small>
  <p id="speciesError" role="alert" class="accent">${!room ? 'No room remains for new founders.' : ''}</p>
  <div class="actions">${btn('close', 'Cancel', undefined, 'chip')}<button class="gold" ${room ? '' : 'disabled'}>${icon('Sparkles')}Preview creation</button></div></form>`
@@ -94,6 +97,9 @@ export function readDesign(form: HTMLFormElement, point: Point): Draft {
       ...(val('appetite') !== 1 && { appetite: val('appetite') }),
       ...(data.has('flight') && { flight: true }),
       ...(data.has('amphibious') && { amphibious: true }),
+      ...(val('company') !== 1 && { company: val('company') }),
+      ...(data.has('sunlight') && { sunlight: true }),
+      ...(data.has('moist') && { moist: true }),
       genes: {
         lifespan: val('lifespan'),
         strength: val('strength'),

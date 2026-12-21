@@ -131,7 +131,7 @@ export type Chronicle = { day: number; text: string; kind: EventKind; point?: Po
 export type Rule = { key: 'rain' | 'temperature' | 'oxygen'; before: number; end: number }
 export type World = {
   migration?: Migration
-  nature?: Nature
+  nature?: Partial<Nature>
   routes?: Route[]
   species?: Species[]
   tracked?: number[]

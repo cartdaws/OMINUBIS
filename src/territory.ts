@@ -1,11 +1,13 @@
-import { mouths, range, reserves, together } from './biology'
+import { mouths, movement, range, reserves, seabed, together } from './biology'
 import { architecture, housing, styles } from './eras'
 import { remember } from './life'
+import { landing } from './people'
 import {
   YEAR,
   clamp,
   hash,
   log,
+  tile,
   worldDistance,
   type Building,
   type Person,
@@ -96,6 +98,18 @@ function collapse(w: World, b: Building) {
   b.progress = 0.35
   b.wear = 1
   ++w.structuresVersion
+}
+/** Bodies that lose the sea abandon what they built there. A town center moves to the nearest shore. */
+export function flood(w: World) {
+  for (const v of w.villages) {
+    if (w.people.some((p) => p.village === v.id && movement(w, p).swim)) continue
+    const sunk = w.buildings.filter((b) => b.village === v.id && !b.ruin && seabed(tile(w, b)))
+    for (const b of sunk) collapse(w, b)
+    const shore = seabed(tile(w, v)) && landing(w, v)
+    if (shore) Object.assign(v, { x: shore.x, z: shore.z })
+    if (sunk.length || shore)
+      log(w, 'society', `The sea reclaimed ${sunk.length} buildings of ${v.name}.`, v)
+  }
 }
 /** Unused buildings decay for three years, stand as ruins, then return to the soil. */
 function decay(w: World, v: Village, residents: Person[]) {
@@ -227,6 +241,8 @@ export function reportTerritory(w: World, v: Village): string {
     `<div class="row"><span>${safe(label)}</span><b>${safe(value)}</b></div>`
   const name = (id: number) => w.villages.find((u) => u.id === id)?.name ?? 'Unknown'
   const people = w.people.filter((p) => p.village === v.id)
+  const own = w.buildings.filter((b) => b.village === v.id && !b.ruin)
+  const sunk = own.filter((b) => seabed(tile(w, b))).length
   const ruins = w.buildings.filter((b) => b.village === v.id && b.ruin).length
   const routes = (w.routes ?? []).filter((r) => r.a === v.id || r.b === v.id)
   const rivals = v.society?.rivals ?? []
@@ -235,6 +251,7 @@ export function reportTerritory(w: World, v: Village): string {
     row('Reach', Math.round(territory(w, v, people)) + ' tiles') +
     (rivals.length ? row('Contested with', rivals.map(name).join(', ')) : '') +
     row('Building style', styles[architecture(v)]) +
+    (sunk ? row('On the seabed', sunk + ' of ' + own.length + ' buildings') : '') +
     (ruins ? row('Ruins', ruins) : '') +
     (routes.length
       ? '<h3>Routes</h3>' +

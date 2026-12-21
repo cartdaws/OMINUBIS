@@ -62,6 +62,9 @@ function stage(w: World, phrase: string): Selection[] {
     'Make food finite': ['Make food unlimited'],
     'Ground humanity': ['Let humanity fly'],
     'Return humanity to the land': ['Let humanity live from the sea'],
+    'Restore the need for company': ['Make humanity solitary'],
+    'End feeding on sunlight': ['Let bodies feed on sunlight'],
+    'Free bodies from water': ['Bind bodies to water'],
   }
   const steam = [...requires['Reveal steam power'], 'Reveal steam power']
   requires['Reveal mechanized farming'] = steam

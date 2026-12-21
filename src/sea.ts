@@ -1,5 +1,6 @@
 import * as T from 'three'
-import type { World } from './model'
+import { seabed } from './biology'
+import { tile, type World } from './model'
 
 // A sub-tile distance field gives foam that wraps sandbars and follows coast edits.
 // A pair of chamfer passes is linear in the map area, irrespective of shoreline length.
@@ -30,6 +31,30 @@ function shore(w: World) {
   return tex
 }
 
+/** Water turns clear above submerged buildings. One texel per tile, or nothing when there are none. */
+function windows(w: World) {
+  const n = w.config.size + 40,
+    rows = w.config.size / 2 + 40
+  const sunk = w.buildings.filter((b) => seabed(tile(w, b)))
+  if (!sunk.length) return
+  const d = new Uint8Array(n * rows)
+  for (const b of sunk)
+    for (let dz = -4; dz <= 4; dz++)
+      for (let dx = -4; dx <= 4; dx++) {
+        const x = ((b.x + dx + w.config.size) % w.config.size) + 20,
+          z = b.z + dz + 20
+        if (z < 0 || z >= rows) continue
+        const i = z * n + x
+        d[i] = Math.max(d[i], 255 * Math.min(1, Math.max(0, 1.75 - Math.hypot(dx, dz) / 2.6)))
+      }
+  const tex = new T.DataTexture(d, n, rows, T.RedFormat)
+  tex.minFilter = tex.magFilter = T.LinearFilter
+  // Rows are one byte per cell and widths are not multiples of four.
+  tex.unpackAlignment = 1
+  tex.needsUpdate = true
+  return tex
+}
+
 const vertexShader = `
 varying vec2 world;
 void main(){
@@ -41,6 +66,8 @@ void main(){
 const fragmentShader = `
 varying vec2 world;
 uniform sampler2D shore;
+uniform sampler2D windows;
+uniform float clarity;
 uniform vec2 span;
 uniform float circumference;
 uniform float time;
@@ -86,12 +113,15 @@ void main(){
     float light=smoothstep(.71,.86,ripple)*(.09+.17*m);
     light+=.7*smoothstep(.926,.987,ripple);
     water=mix(water,vec3(.91,1.,.98),clamp(crest+light,0.,1.));
-    gl_FragColor=vec4(water*sun,1.);
+    float clear=clarity>0.?texture2D(windows,address/span).r*smoothstep(.2,1.1,d):0.;
+    gl_FragColor=vec4(water*sun,1.-.74*clear);
 }
 `
 export class Sea {
   private uniforms = {
     shore: { value: null as T.DataTexture | null },
+    windows: { value: null as T.DataTexture | null },
+    clarity: { value: 0 },
     span: { value: new T.Vector2() },
     circumference: { value: 0 },
     time: { value: 0 },
@@ -105,8 +135,20 @@ export class Sea {
   private map?: World
   private mask?: Uint8Array
   private revision = -1
+  private structures = ''
   update(w: World, time: number, angle: number, sun: number) {
     const u = this.uniforms
+    const structures = w.structuresVersion + '/' + w.buildings.length
+    if (w.config.planet && (this.map !== w || this.structures !== structures)) {
+      this.structures = structures
+      u.windows.value?.dispose()
+      u.windows.value = windows(w) ?? null
+      u.clarity.value = u.windows.value ? 1 : 0
+      this.mesh.material.transparent = !!u.windows.value
+      this.mesh.material.needsUpdate = true
+      // Draw before smoke, light and rain, which float above the water.
+      this.mesh.renderOrder = -1
+    } else if (!w.config.planet) u.clarity.value = 0
     if (this.map !== w || this.revision !== w.terrainVersion) {
       if (this.map !== w || !this.mask || w.tiles.some((t, i) => Number(t.h > 0) !== this.mask![i])) {
         u.shore.value?.dispose()
