@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { isDeepStrictEqual } from 'node:util'
 import { YEAR, planetDefaults, tile, type Selection, type World } from '../src/model'
 import { advance, createWorld } from '../src/sim'
-import { contextOf, enact, examples, forecast, obstacle, plan } from '../src/divine'
+import { contextOf, enact, examples, worldly, forecast, obstacle, plan } from '../src/divine'
 import { domains, lookup, powers } from '../src/powers'
 
 const young = createWorld({ ...planetDefaults, size: 256 })
@@ -18,7 +18,7 @@ test('the catalog keeps all 138 original powers and none shadow an existing comm
     [27, 26, 22, 28, 28, 7]
   )
   assert.equal(new Set(powers().map((p) => p.phrase)).size, powers().length)
-  for (const s of examples) assert.equal(lookup(s), undefined, s)
+  for (const s of [...examples, ...worldly]) assert.equal(lookup(s), undefined, s)
 })
 
 // Prepare the circumstances a power asks for, using ordinary world state. Each
@@ -65,14 +65,34 @@ function stage(w: World, phrase: string): Selection[] {
     'Restore the need for company': ['Make humanity solitary'],
     'End feeding on sunlight': ['Let bodies feed on sunlight'],
     'Free bodies from water': ['Bind bodies to water'],
+    'Withdraw my presence': ['Manifest here'],
+    'Release this prophet': ['Make this person a prophet'],
+    'Unite the faiths': ['Stir a schism'],
+    'Remove the roads here': ['Build a road here'],
+    'Live as they do': ['Walk among them', 'Work as a farmer'],
   }
   const steam = [...requires['Reveal steam power'], 'Reveal steam power']
   requires['Reveal mechanized farming'] = steam
   requires['Reveal electricity'] = [...steam, 'Invent writing', 'Reveal chemistry']
+  const embodied =
+    /^(?:Walk here|Work as|Rest this|Live as|Lay hands|Multiply|Reveal who|Leave this body|Ascend)/.test(
+      phrase
+    )
+  if (embodied) requires[phrase] ??= ['Walk among them']
   for (const command of requires[phrase] ?? []) {
-    const p = plan(w, command, { village: v.id })
+    const p = plan(w, command, command.includes('person') ? { person: adults[0].id } : { village: v.id })
     if (!p.error) enact(w, p)
   }
+  if (w.avatar) {
+    const body = w.people.find((p) => p.id === w.avatar!.person)!
+    if (/Rest/.test(phrase)) body.energy = 40
+    for (const p of w.people.filter((p) => p.village === v.id && p !== body).slice(0, 8))
+      Object.assign(p, { x: body.x + 1, z: body.z, action: 'Exploring', health: 60 })
+  }
+  const sites = w.buildings.filter((b) => b.village === v.id)
+  if (/^Complete/.test(phrase)) sites[0].progress = 0.4
+  if (/timber/.test(phrase)) for (const b of sites) b.era = 3
+  targets.push(...sites.map((b) => ({ building: b.id })))
   return targets
 }
 /** Conditions that chance rarely gives a four-year-old world. */
@@ -142,6 +162,7 @@ function circumstances(w: World, phrase: string) {
       for (const q of locals) if (p.parents.includes(q.id)) Object.assign(p, { x: q.x, z: q.z })
     }
     if (/prophet/i.test(phrase)) p.prophet = true
+    if (/schism|faiths/i.test(phrase)) p.faith = 60
     if (/ancestral/.test(phrase)) p.genes.metabolism = 2.5
   }
 }

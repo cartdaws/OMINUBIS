@@ -12,6 +12,7 @@ import {
 import type { Need } from './adaptation'
 import {
   mouths,
+  movement,
   passable,
   range,
   reachable,
@@ -62,10 +63,13 @@ function explore(
   move: Movement,
   start: Tile,
   steps: number,
-  visit: (t: Tile, d: number) => boolean
+  visit: (t: Tile, d: number) => boolean,
+  // A traveler standing in a doorway can still leave.
+  doorway?: Tile
 ) {
   const parent = new Map<Tile, Tile>([[start, start]])
   const blocked = new Set(w.buildings.filter((b) => b.kind !== 'Farm').map((b) => tile(w, b)))
+  blocked.delete(doorway)
   let edge = [start]
   for (let d = 0; d <= steps && edge.length; d++) {
     const next: Tile[] = []
@@ -110,6 +114,22 @@ function routes(w: World, party: Person[], goal: Point) {
     }
     return { id: p.id, path: path.reverse() }
   })
+}
+
+/** One traveler's way to a place, last step first, or nothing when it cannot be reached. */
+export function trail(w: World, p: Person, goal: Point): Point[] | undefined {
+  const move = movement(w, p)
+  const from = tile(w, p)
+  const end = landing(w, goal, move)
+  if (!end || !from) return
+  const back = explore(w, move, end, 260 * range(move), (t) => t === from, from)
+  if (!back.has(from)) return
+  const path: Point[] = []
+  for (let at = from; at !== end;) {
+    at = back.get(at)!
+    path.push(point(at))
+  }
+  return path.reverse()
 }
 
 function choose(w: World, v: Village) {

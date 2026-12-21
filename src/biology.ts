@@ -55,13 +55,13 @@ export const shelf = (t?: Tile) => seabed(t) && t!.h >= -4
 export const soil = (t: Tile) => (seabed(t) ? clamp(0.75 + 0.1 * t.h) : t.fertility)
 
 /** Tiles a body can occupy. */
-export const reachable = (m: Movement, t?: Tile) => !!t && (m.fly || m.swim || t.h > 0)
+export const reachable = (m: Movement, t?: Tile) => !!t && (m.fly || m.swim || t.h > 0 || !!t.bridge)
 /** One step between neighboring tiles, including cliffs and shorelines. */
 export function passable(m: Movement, a: Tile, b: Tile) {
   if (m.fly) return true
   const from = Math.max(0, a.h),
     to = Math.max(0, b.h)
-  return (b.h > 0 || m.swim) && Math.abs(from - to) <= 2
+  return (b.h > 0 || m.swim || !!b.bridge) && Math.abs(from - to) <= 2
 }
 /** Travel range relative to walking, used to bound route searches. */
 export const range = (m: Movement) => (m.fly ? 2 : 1)
@@ -147,20 +147,22 @@ function premise(phrase: string, aliases: string[], change: Partial<Nature>, alr
         : keys.every((k) => nature(w)[k] === change[k])
           ? already
           : undefined,
-    apply({ w }: Context) {
-      w.nature = { ...nature(w), ...change }
-      if (change.amphibious === false) flood(w)
-      // Bodies already over open water must be able to finish the day somewhere.
-      if (keys.some((k) => k === 'flight' || k === 'amphibious'))
-        for (const p of w.people) {
-          delete p.target
-          if (reachable(movement(w, p), tile(w, p))) continue
-          const v = w.villages.find((v) => v.id === p.village)!
-          Object.assign(p, { x: v.x, z: v.z })
-        }
-      if (change.appetite === 0) for (const p of w.people) p.hunger = clamp(p.hunger, 0, 10)
-    },
+    apply: ({ w }: Context) => amend(w, change),
   }
+}
+/** Change what bodies need or can do, and settle anyone the change leaves stranded. */
+export function amend(w: World, change: Partial<Nature>) {
+  w.nature = { ...nature(w), ...change }
+  if (change.amphibious === false) flood(w)
+  // Bodies already over open water must be able to finish the day somewhere.
+  if ('flight' in change || 'amphibious' in change)
+    for (const p of w.people) {
+      delete p.target
+      if (reachable(movement(w, p), tile(w, p))) continue
+      const v = w.villages.find((v) => v.id === p.village)!
+      Object.assign(p, { x: v.x, z: v.z })
+    }
+  if (change.appetite === 0) for (const p of w.people) p.hunger = clamp(p.hunger, 0, 10)
 }
 export const naturePowers: Power[] = [
   premise(

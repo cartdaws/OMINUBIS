@@ -62,7 +62,7 @@ test('malformed, ambiguous and unsupported operations cannot silently mutate a w
     'grant 0 wood',
     'set oxygen to 150%',
     'stop rainfall for 0 days',
-    'remove disease for three years',
+    'remove disease for zero years',
     'freeze this person',
     'bless this person',
     'freeze the whole world',

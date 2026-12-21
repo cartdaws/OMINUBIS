@@ -1,3 +1,4 @@
+import { linked } from './architect'
 import { clamp, log, worldDistance, YEAR, type Person, type Village, type World } from './model'
 import type { Context, Power } from './edict'
 import { carriers, mouths, reserves } from './biology'
@@ -176,6 +177,7 @@ function route(w: World, home: Village, aid: boolean) {
   if (!locals.length) return
   const n = mouths(w, locals)
   const ease = carriers(w, locals)
+  const roads = linked(w, home)
   let best: { other: Village; amount: number; cost: number; score: number } | undefined
   for (const other of w.villages) {
     if (other === home || other.frozen || other.market?.embargo) continue
@@ -189,6 +191,7 @@ function route(w: World, home: Village, aid: boolean) {
       distance *
       (home.market?.caravans || other.market?.caravans ? 0.005 : 0.01) *
       (1 - 0.5 * ease.air) *
+      (roads(other) ? 0.6 : 1) *
       dealRate(other)
     const price = other.price * (1 + fee) * tariff
     const amount = Math.floor(

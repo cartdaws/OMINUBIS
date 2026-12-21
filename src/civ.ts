@@ -1,4 +1,5 @@
 import { carriers, divers, mouths, nature, reserves, seabed, shelf, soil } from './biology'
+import { linked } from './architect'
 import { architecture, buildRate, harvestRate, housing, outputRate, priority } from './eras'
 import { tradeFactor } from './politics'
 import { dealRate, keeps, millRate } from './society'
@@ -9,7 +10,7 @@ import { localTemperature } from './sim'
 
 type Kind = Building['kind']
 // Wood and stone are paid once, at the start of an ordinary build.
-const costs: Record<Kind, [number, number]> = {
+export const costs: Record<Kind, [number, number]> = {
   House: [8, 0],
   Farm: [5, 0],
   Well: [6, 5],
@@ -299,18 +300,24 @@ function buildLot(w: World, v: Village, kind: Kind, choice: Tile, complete: bool
   }
   if (architecture(v)) b.era = architecture(v)
   w.buildings.push(b)
+  level(w, b)
+  if (!initial) connect(w, v, b)
+  ++w.structuresVersion
+  return b
+}
+
+/** Flatten and clear the ground under a building. */
+export function level(w: World, b: Building) {
+  const { h } = tile(w, b)!
   for (let dx = -1; dx <= 1; ++dx)
     for (let dz = -1; dz <= 1; ++dz) {
       const q = tile(w, { x: b.x + dx, z: b.z + dz })!
-      if (q.h !== choice.h) {
-        q.h = choice.h
+      if (q.h !== h) {
+        q.h = h
         ++w.terrainVersion
       }
       clear(w, q)
     }
-  if (!initial) connect(w, v, b)
-  ++w.structuresVersion
-  return b
 }
 
 /** Resolve the actual lot before assigning its town. No cloning of planetary terrain is needed. */
@@ -569,7 +576,7 @@ function economy(w: World, v: Village, people: Person[]) {
   for (const b of buildings)
     if (b.progress === 1 && b.kind === 'Farm') {
       const t = tile(w, b)!
-      const temperature = localTemperature(w, t.h, t.z)
+      const temperature = localTemperature(w, t.h, t.z, t.x)
       const heat = clamp(Math.min((temperature + 3) / 15, (42 - temperature) / 16))
       const wet = clamp((t.moisture + water) * 1.8)
       if (v.flow) {
@@ -630,6 +637,7 @@ function trade(w: World, groups: Map<Village, Person[]>) {
   for (const [buyer, people] of groups) {
     const need = mouths(w, people)
     if (buyer.market?.embargo || buyer.food > 7 * need || buyer.wealth < 1) continue
+    const roads = linked(w, buyer)
     for (const [seller, workers] of groups) {
       const keep = mouths(w, workers)
       if (
@@ -651,8 +659,12 @@ function trade(w: World, groups: Map<Village, Person[]>) {
         cost +=
           0.01 + Math.max(0, t.h - 3) * 0.025 * (1 - ease.air) + (t.h < 1 ? 0.15 * (1 - ease.sea) : 0)
       }
+      // A finished road or bridge between two towns spares most of the climb and the crossing.
       const haul =
-        (cost - 1) * (buyer.market?.caravans || seller.market?.caravans ? 0.5 : 1) * dealRate(seller)
+        (cost - 1) *
+        (roads(seller) ? 0.55 : 1) *
+        (buyer.market?.caravans || seller.market?.caravans ? 0.5 : 1) *
+        dealRate(seller)
       const unit = (1 + haul) * seller.price * tradeFactor(buyer, seller)
       if (unit >= buyer.price) continue
       const amount = Math.floor(Math.min(seller.food - 14 * keep, buyer.wealth / unit, 5 * need))

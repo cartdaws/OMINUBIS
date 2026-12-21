@@ -1284,6 +1284,42 @@ select {
   opacity: var(--pin-stem, 1);
 }
 
+/* Convictions between two poles */
+.creed {
+  display: grid;
+  grid-template-columns: 1fr 96px 1fr;
+  gap: 7px 10px;
+  align-items: center;
+  margin: 8px 0 12px;
+  font-size: 12px;
+  color: #c2cee0;
+}
+.creed span:nth-child(3n + 1) {
+  text-align: right;
+}
+.creed div {
+  position: relative;
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, #ffffff38, #ffffff14 50%, #ffffff38);
+}
+.creed i {
+  position: absolute;
+  top: -4px;
+  width: 5px;
+  height: 12px;
+  margin-left: -2px;
+  border-radius: 2px;
+  background: #f4cd7c;
+}
+.creed i.other {
+  background: #a9c0d688;
+}
+blockquote small {
+  display: block;
+  margin-top: 5px;
+}
+
 /* Domains of power */
 .domains {
   display: grid;

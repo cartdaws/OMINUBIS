@@ -1,4 +1,5 @@
 import { company, mouths } from './biology'
+import { leaning } from './doctrine'
 import { fields, housing } from './eras'
 import { remember } from './life'
 import { laws, type Market } from './markets'
@@ -92,7 +93,7 @@ export function setting(w: World, v: Village, people: Person[]): Setting {
 /** Satisfaction from 0 to 1, read from the body and circumstances of one person. */
 export function feel(w: World, p: Person, s: Setting): Reading {
   const life = p.life
-  const heat = localTemperature(w, tile(w, p)?.h, p.z) - adaptations(w, p).comfort
+  const heat = localTemperature(w, tile(w, p)?.h, p.z, p.x) - adaptations(w, p).comfort
   // A roof matters more where the open air is harsh for this body.
   const mild = clamp(1 - Math.abs(heat - 20) / 30)
   // Long days weigh more on older bodies. The sleepless never tire.
@@ -295,6 +296,10 @@ function propose(w: World, v: Village, a: Adaptation, faction: Faction, group: P
           from = u
         }
       }
+    // Convictions make some ideas easier to voice. Experience still outweighs them.
+    const believes =
+      group.reduce((sum, q) => sum + leaning(q, p.name, option[0] === '+'), 0) / group.length
+    score += 0.03 * believes
     // Curious groups wander further from what is already known.
     score += draw(w, v, option) * (0.02 + 0.06 * curiosity) * (own ? 1 : 1.5)
     if (score > best) {
@@ -312,12 +317,17 @@ function judge(w: World, v: Village, a: Adaptation, readings: Map<number, Readin
     total = 0,
     count = 0,
     after = 0
+  const { name } = find(option)
+  const people = new Map(w.people.filter((p) => p.village === v.id).map((p) => [p.id, p]))
   for (const [id, r] of readings) {
     after += r[need]
     if (before[id] === undefined) continue
-    const change = wellbeing(r) - before[id]
-    total += change
+    const lived = wellbeing(r) - before[id]
+    total += lived
     count++
+    // Belief can tip a close call. It cannot turn a clear loss into a gain.
+    const voter = people.get(id)
+    const change = lived + (voter ? 0.015 * leaning(voter, name, option[0] === '+') : 0)
     if (change > 0.03) yes++
     if (change < -0.03) no++
   }

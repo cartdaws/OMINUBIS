@@ -1,5 +1,6 @@
 import type { Context, Power } from './edict'
 import { ready } from './eras'
+import { distance, rift } from './doctrine'
 import { exchangeFee, intelligible } from './society'
 import { clamp, hash, log, worldDistance, YEAR, type World, type Village, type Person } from './model'
 
@@ -85,7 +86,8 @@ function election(w: World, v: Village, adults: Person[], exclude = false, reaso
     const affinity = (p: Person) =>
       appeal(p) +
       (p.job === voter.job ? 0.55 : 0) -
-      Math.abs(p.faith - voter.faith) / 100 +
+      Math.abs(p.faith - voter.faith) / 100 -
+      (p.creed && voter.creed ? 0.4 * distance(p.creed, voter.creed) : 0) +
       (voter.life?.bonds.find((b) => b.id === p.id)?.affinity ?? 0) / 100 +
       (p.id === voter.partner ? 0.6 : 0)
     let best = 0
@@ -220,7 +222,7 @@ function diplomacy(w: World, v: Village, u: Village, a: Person[], b: Person[]) {
     (v.government === 'Temple rule' || u.government === 'Temple rule')
   const shared = v.tech.filter((k) => u.tech.includes(k)).length
   const roll = hash(w.config.seed + '/' + v.id + '/' + u.id + '/' + w.day) / 4294967296
-  const stress = pressure(v) + pressure(u) + (religiousFriction ? 2.5 : 0)
+  const stress = pressure(v) + pressure(u) + (religiousFriction ? 2.5 * rift(w, v, u) : 0)
   t.trust = clamp(
     t.trust + 0.6 + shared * 0.18 + 0.5 * (intelligible(v, u) - 1) + (roll - 0.5) * 3 - stress,
     -100,

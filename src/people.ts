@@ -26,6 +26,7 @@ import {
   type Movement,
 } from './biology'
 import { housing as beds } from './eras'
+import { drawn, obey, will } from './presence'
 import { keeps, toolRate, water, workday } from './society'
 import { adaptations } from './species'
 import {
@@ -71,7 +72,7 @@ function genetics(w: World, mother?: Genes, father?: Genes): Genes {
   }
 }
 
-function make(
+export function make(
   w: World,
   v: Village,
   at: Point,
@@ -310,6 +311,8 @@ function profession(w: World, c: Community, p: Person) {
 }
 
 function seek(w: World, c: Community, p: Person, gather: boolean) {
+  const sight = !gather && drawn(w, p)
+  if (sight) return sight
   if (gather) {
     // Sample local patches, away from depleted cells. Always draw food from actual land.
     const center = gridDistance(w, p, c.v) > 12 ? c.v : p
@@ -348,16 +351,29 @@ function work(
   const adult = p.age >= workAge
   // The working day is a local custom. Children keep their own hours.
   const toil = adult ? workday(c.v) : 1
-  if (p.age === workAge || p.prophet || (adult && ((p.id + w.day) % 30 === 0 || p.job === 'Child'))) {
+  // An avatar has a body like anyone else. Only the choice of what to do with it differs.
+  const order = will(w, p)
+  if (order?.kind === 'work') p.job = order.job
+  else if (
+    p.age === workAge ||
+    p.prophet ||
+    (adult && ((p.id + w.day) % 30 === 0 || p.job === 'Child'))
+  ) {
     const role = profession(w, c, p)
     if (p.life && p.job !== role && role === p.life.preference)
       remember(w, p, 'I found my calling as a ' + role.toLowerCase() + '.')
     p.job = role
   }
   const sleepless = w.noSleep || p.noSleep || !body.energy
-  if (p.energy < 15 && !sleepless) {
+  if ((p.energy < 15 || order?.kind === 'rest') && !sleepless) {
     p.action = 'Sleeping'
     p.energy = Math.min(100, p.energy + 80)
+    if (order?.kind === 'rest') delete w.avatar!.order
+    return
+  }
+  if (order?.kind === 'go') {
+    obey(w, p, 0.76 * body.speed * clamp(p.genes.strength, 0.7, 1.35))
+    if (!sleepless) p.energy = Math.max(0, p.energy - 13 * body.energy)
     return
   }
   const gather = adult && (c.foodDays < 6 || p.hunger > 32 || (p.job === 'Forager' && c.foodDays < 14))
@@ -408,7 +424,9 @@ function work(
     toil *
     // Shared savings weaken the reason to strain, least for those who feel for others.
     (keeps(c.v, 'commons') ? 1 - 0.3 * (1 - (p.life?.empathy ?? 0.5)) : 1) *
-    toolRate(c.v)
+    toolRate(c.v) *
+    // Conviction moves people a little. Circumstance moves them more.
+    (1 + 0.08 * (p.creed?.[3] ?? 0))
   if (c.v.wood < Math.max(80, c.residents.length * 3)) {
     c.v.wood += c.woodYield * vigor * (p.job === 'Woodcutter' ? 1.35 : 1)
   }
@@ -432,7 +450,7 @@ function appetite(w: World, p: Person) {
 }
 
 function physiology(w: World, c: Community, p: Person, ration: number) {
-  const temp = localTemperature(w, tile(w, p)?.h, p.z) - adaptations(w, p).comfort
+  const temp = localTemperature(w, tile(w, p)?.h, p.z, p.x) - adaptations(w, p).comfort
   const shelter = clamp(c.housing / c.residents.length)
   const stress = Math.max(0, -temp - 3 - shelter * 10, temp - 39 - shelter * 4)
   const required = appetite(w, p)

@@ -1,9 +1,27 @@
 import { copyWorld } from './model'
 import { YEAR, clamp, hash, log, tile, worldDistance, wrap } from './model'
-import type { Building, Genes, Person, Point, Rule, Selection, World } from './model'
+import type { Building, Genes, Person, Point, Rule, Selection, Village, World } from './model'
+import { announce, pave, paving, relocate, relocation, survey } from './architect'
 import { architectSite, construct, gridDistance, nearestVillage, settlement } from './civ'
 import { POPULATION_LIMIT, landing, spawn } from './people'
+import {
+  decrees,
+  difference,
+  lift,
+  members,
+  readDuration,
+  readPlace,
+  readSpecies,
+  schedule,
+  standing,
+  within,
+  zone,
+  type Area,
+  type Audience,
+} from './decree'
+import { read, sense, teach } from './doctrine'
 import type { Context, Power } from './edict'
+import { embodied, incarnate, incarnation, speak } from './presence'
 import { about, domainOf, lookup, validate } from './powers'
 import { advance, localTemperature } from './sim'
 
@@ -29,6 +47,14 @@ export const examples = [
   'Establish an afterlife',
   'Restore rainfall',
 ]
+/** Commands that need a planet, where regions, faiths and embodiment exist. */
+export const worldly = [
+  'Double rainfall in the deserts for 5 years',
+  'Set temperature in the tropics to 40°C',
+  'Proclaim: Share what you have with the poor',
+  'Walk among them',
+  'Let humanity fly for 10 years',
+]
 
 export function progression(w: World) {
   if (w.config.mode === 'free') return { level: 3, next: 'Unlimited Godhood' }
@@ -44,8 +70,11 @@ export function progression(w: World) {
 
 type Aim = { point: Point; village: number; person?: number; building?: number }
 type Stock = 'wood' | 'food' | 'stone'
-type Op =
-  | { kind: 'rain' | 'temperature' | 'oxygen'; value: number; days: number }
+/** Any act may be limited to an audience or a number of days. Climate can be limited to a region. */
+type Limits = { days?: number; group?: Audience }
+type Op = Limits & Act
+type Act =
+  | { kind: 'rain' | 'temperature' | 'oxygen'; value: number; days: number; area?: Area }
   | { kind: 'spawn'; point: Point; count: number }
   | { kind: 'forest' | 'mountain'; point: Point }
   | { kind: 'architect'; point: Point; building: Building['kind'] }
@@ -55,13 +84,44 @@ type Op =
   | { kind: 'disease' | 'afterlife'; on: boolean }
   | { kind: 'immortal' | 'noSleep'; person?: number; on: boolean }
   | { kind: 'genetics'; person?: number; gene: keyof Genes; value: number }
-  | { kind: 'prophet' | 'speech'; person: number; message?: string }
-  | { kind: 'power'; phrase: string; aim: Aim }
+  | { kind: 'prophet'; person: number }
+  | { kind: 'speech'; person?: number; message: string }
+  | { kind: 'utter'; message: string }
+  | { kind: 'incarnate'; point: Point; name?: string }
+  | { kind: 'move'; building: number; point: Point }
+  | { kind: 'road'; from: number; to: number }
+  | { kind: 'lift'; decree: number }
+  | { kind: 'power'; phrase: string; aim: Aim; towns?: number[] }
   | { kind: 'bless' | 'heal' | 'smite' | 'reveal'; person?: number }
 
 type Policy = { level: number; systems: string[]; risks: string }
 // The compiler only emits the operations below. There is no evaluation of player text.
-const registry: Record<Exclude<Op['kind'], 'power'>, Policy> = {
+const registry: Record<Exclude<Act['kind'], 'power'>, Policy> = {
+  utter: {
+    level: 1,
+    systems: ['Conversation', 'Belief', 'Trust'],
+    risks: 'Only people within earshot hear a mortal voice. Friends listen more closely than strangers.',
+  },
+  incarnate: {
+    level: 2,
+    systems: ['Body', 'Relationships', 'Recognition'],
+    risks: 'This body tires, hungers, ages and can die. Nobody will know who you are.',
+  },
+  move: {
+    level: 2,
+    systems: ['Buildings', 'Land', 'Housing'],
+    risks: 'The new site is cleared and leveled. The old one is left bare.',
+  },
+  road: {
+    level: 2,
+    systems: ['Roads', 'Trade', 'Travel'],
+    risks: 'A road brings trade, travelers and ideas in both directions.',
+  },
+  lift: {
+    level: 1,
+    systems: ['Decrees'],
+    risks: 'Only what the decree changed is restored. Choices people made since then stand.',
+  },
   rain: {
     level: 1,
     systems: ['Soil', 'Food', 'Health'],
@@ -248,7 +308,6 @@ const numberWords: Record<string, string> = {
   fifty: '50',
   hundred: '100',
 }
-const units: Record<string, number> = { day: 1, week: 7, season: 30, year: YEAR }
 const geneBounds: Record<keyof Genes, [number, number]> = {
   lifespan: [10, 500],
   strength: [0.2, 3],
@@ -276,7 +335,178 @@ const personWords =
 const everyoneWords =
   /\b(?:everyone|everybody|humanity|all(?: (?:humans|people|individuals|villagers|residents|inhabitants))?|every (?:human|individual|person|villager|resident|inhabitant))\b/
 
+/** Everything a command can say about where, for whom and for how long. */
+type Scope = { days: number; area?: Area }
+const climatic = /\b(?:rain|rainfall|raining|precipitation|drought|storm|temperature|oxygen|o2)\b/i
+const spoken = /^(?:tell|teach|say|speak|whisper|message|proclaim|preach|declare|announce)\b/i
+const audible = ['bless', 'heal', 'smite', 'reveal', 'genetics', 'immortal', 'noSleep', 'speech']
+const lasting = ['power', 'freeze', 'stasis', 'disease', 'afterlife', 'immortal', 'noSleep', 'prophet']
+
+/** Read the scope of a command, interpret what remains, then check that the two belong together. */
 export function plan(w: World, input: string, target: Selection = {}): Plan {
+  if (typeof input !== 'string' || !input.trim() || input.length > 240)
+    return interpret(w, input, target, { days: 0 })
+  let raw = input
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/^please /i, '')
+  const at = contextOf(w, target).point
+  const voice = proclamation(w, raw, at)
+  if (voice) return voice
+  if (spoken.test(raw)) return interpret(w, raw, target, { days: 0 })
+  raw = raw.replace(/[.!?]+$/, '').trim()
+  const scope: Scope = { days: 0 }
+  const whole = raw
+  const timed = () => {
+    const found = lookup(raw) ? undefined : readDuration(raw)
+    if (!found) return
+    scope.days = found.days
+    raw = found.rest
+  }
+  timed()
+  if (raw !== whole && !scope.days) return reject('Choose a duration of 1 day to 1,000 years.')
+  const kind = lookup(raw) ? undefined : readSpecies(w, raw)
+  let group: Audience | undefined
+  if (kind && !/^(?:create|design|make|engineer|spawn) (?:a )?(?:new )?species/i.test(raw)) {
+    raw = kind.rest
+    group = { label: 'every living ' + kind.name, species: kind.id }
+  }
+  const place = lookup(raw) || !w.config.planet ? undefined : readPlace(w, raw, at)
+  let towns: Village[] | undefined
+  if (place) {
+    const town = w.villages.find((v) => v.name.toLowerCase() === place.name.toLowerCase())
+    const power = lookup(place.rest)
+    if (power) {
+      if (!town && power.scope === 'village') {
+        towns = w.villages.filter((v) => within(w, place.area, v))
+        raw = place.rest
+      }
+    } else if (climatic.test(place.rest)) {
+      scope.area = place.area
+      raw = place.rest
+    } else if (group || everyoneWords.test(place.rest.toLowerCase())) {
+      group = {
+        ...group,
+        label:
+          (group?.label ?? 'everyone') +
+          (town
+            ? ' in ' + town.name
+            : place.area.kind === 'near'
+              ? ' ' + place.area.label
+              : ' in ' + place.area.label),
+        ...(town ? { village: town.id } : { area: place.area }),
+      }
+      raw = place.rest
+    }
+    timed()
+    // “Set the temperature in the tropics to 40” states its value after the place.
+  } else if (climatic.test(raw)) {
+    const inner = raw.match(/^(.+?)( (?:in|across|over|near|around|within) .+?)( (?:to|by) -?\d.*)$/i)
+    const found = inner && readPlace(w, inner[2], at)
+    if (found && !found.rest) {
+      scope.area = found.area
+      raw = inner[1] + inner[3]
+    }
+  }
+  if (towns) return regional(w, raw, towns, place!.area, scope.days)
+  const p = interpret(w, raw, target, scope)
+  if (p.error || !p.op) return p
+  if (group) {
+    if (!audible.includes(p.op.kind) || ('person' in p.op && p.op.person !== undefined))
+      return reject('That power cannot be limited to ' + group.label + '.')
+    const people = members(w, group)
+    if (!people.length) return reject('Nobody matches ' + group.label + '.')
+    p.op.group = group
+    p.description = p.description
+      .replace(/^Everyone|all living inhabitants/, group.label[0].toUpperCase() + group.label.slice(1))
+      .replace(' This includes future generations.', '')
+    p.description += ` Reaches ${people.length} ${people.length === 1 ? 'person' : 'people'}.`
+  }
+  return limit(w, p, scope.days)
+}
+
+/** Give a plan an end, if what it changes can be put back. */
+function limit(w: World, p: Plan, days: number): Plan {
+  if (!days || !p.op || p.op.kind === 'rain' || p.op.kind === 'temperature' || p.op.kind === 'oxygen')
+    return p
+  if (days < 1 || days > 120000) return reject('Choose a duration of 1 day to 1,000 years.')
+  const once = 'This act happens once, so it cannot end after a time. Remove the duration.'
+  if (!lasting.includes(p.op.kind)) return reject(once)
+  p.op.days = days
+  // A rehearsal shows whether anything lasting changes. Only catalog powers can surprise us here.
+  const copy = copyWorld(w)
+  const count = copy.timers?.length ?? 0
+  enact(copy, p)
+  if ((copy.timers?.length ?? 0) === count) return reject(once)
+  p.description += ` Ends after ${days} day${days === 1 ? '' : 's'} unless people change it first.`
+  return p
+}
+
+/** One town power used on every town in a region. */
+function regional(w: World, raw: string, towns: Village[], area: Area, days: number): Plan {
+  const power = lookup(raw)!
+  const able = towns.filter((v) => !obstacle(w, power, { village: v.id }))
+  if (!able.length)
+    return reject(
+      towns.length
+        ? (obstacle(w, power, { village: towns[0].id }) ?? 'No town there can use this power.')
+        : 'There are no towns in ' + area.label + '.'
+    )
+  const p = interpret(w, raw, { village: able[0].id }, { days: 0 })
+  if (p.error || p.op?.kind !== 'power') return p
+  p.op.towns = able.map((v) => v.id)
+  p.description = `This will affect ${able.length} of ${towns.length} towns: ${able.map((v) => v.name).join(', ')}.`
+  return limit(w, p, days)
+}
+
+/** Words addressed to many people at once. */
+function proclamation(w: World, raw: string, at: Point): Plan | undefined {
+  const m =
+    raw.match(
+      /^(?:proclaim|preach|declare|announce)(?: (?:in|on|at|to|across|near|around|within) ([^:]+))?: ?(.+)$/i
+    ) ??
+    raw.match(
+      /^(?:tell|teach|speak to|say to) ((?:everyone|everybody|humanity|all|every|the) ?[^:]*): ?(.+)$/i
+    )
+  if (!m) return
+  const message = m[2].trim()
+  const whom = (m[1] ?? '').trim()
+  const kind = readSpecies(w, whom)
+  const place = readPlace(w, ' in ' + whom, at) ?? readPlace(w, ' ' + whom, at)
+  const town = place && w.villages.find((v) => v.name.toLowerCase() === place.name.toLowerCase())
+  const known = /^(?:everyone|everybody|humanity|all|all people|the people)?$/i
+  if (!kind && !place && !known.test(whom))
+    return reject('Name a species, a town or a region to speak to.')
+  const group: Audience = {
+    label:
+      (kind ? 'every living ' + kind.name : 'everyone') +
+      (town
+        ? ' in ' + town.name
+        : place
+          ? (place.area.kind === 'near' ? ' ' : ' in ') + place.area.label
+          : ''),
+    ...(kind ? { species: kind.id } : {}),
+    ...(town ? { village: town.id } : place ? { area: place.area } : {}),
+  }
+  const people = members(w, group)
+  if (!people.length) return reject('Nobody matches ' + group.label + '.')
+  const p = interpret(w, 'Tell this person: ' + message, { person: people[0].id }, { days: 0 })
+  if (p.error || p.op?.kind !== 'speech') return p
+  delete p.op.person
+  p.op.group = group
+  p.title = 'Proclaim a teaching'
+  p.description = `${people.length} ${people.length === 1 ? 'person hears' : 'people hear'} “${message}”. ${reading(message)}`
+  return p
+}
+/** Tell the player how much a saying leaves open. */
+function reading(message: string) {
+  const { tenets, clarity } = read(message)
+  return clarity < 0.2
+    ? 'These words settle very little. Listeners will hear what they already hope for.'
+    : `It speaks most clearly of ${sense(tenets, 2)}. ${clarity < 0.6 ? 'Much is left to interpretation.' : 'Its meaning is hard to mistake.'}`
+}
+
+function interpret(w: World, input: string, target: Selection, scope: Scope): Plan {
   function issue(op: Op, title: string, description: string): Plan {
     const policy = policyOf(op)
     const rank = progression(w)
@@ -341,6 +571,7 @@ export function plan(w: World, input: string, target: Selection = {}): Plan {
   const community = raw.match(/ (?:in|at|for|to) ([a-z][a-z0-9 ]*)$/i)
   if (
     community &&
+    !/ (?:road|bridge) (?:from|between) /i.test(raw) &&
     /^(?:freeze|unfreeze|stop|resume|pause|unpause|restart|thaw|restore|give|grant|supply|send|provide|conjure|build|create|add|spawn|plant|raise|grow) /i.test(
       raw
     )
@@ -373,6 +604,75 @@ export function plan(w: World, input: string, target: Selection = {}): Plan {
       target = { person: matches[0].id }
       raw = raw.replace(named[1], 'this person')
     }
+  }
+  const embody = raw.match(
+    /^(?:walk among (?:them|us|humanity|the people)|become (?:mortal|human)|take (?:a )?(?:mortal|human) (?:form|body)|incarnate)(?: here)?(?: as (.+))?$/i
+  )
+  if (embody) {
+    const at = contextOf(w, target).point
+    const error = incarnation(w, at, embody[1])
+    if (error) return reject(error)
+    const site = landing(w, at)!
+    return issue(
+      { kind: 'incarnate', point: pointOf(site), name: embody[1] },
+      'Walk among them',
+      `You enter the world as ${embody[1] ?? 'a stranger'} near ${nearestVillage(w, site).name}, with an ordinary body, no family and no reputation.`
+    )
+  }
+  const utter = raw.match(/^(?:say(?: aloud)?|speak(?: aloud)?)\s*[:,]\s*(.+)$/i)
+  if (utter) {
+    const body = embodied(w)
+    if (!body) return reject('Walk among them first, or use “Proclaim:” to speak from beyond.')
+    if (body.frozen || body.action === 'Sleeping') return reject(body.name + ' cannot speak right now.')
+    if (utter[1].length > 140 || /[<>]/.test(utter[1]))
+      return reject('Use up to 140 plain-text characters, without angle brackets.')
+    return issue(
+      { kind: 'utter', message: utter[1].trim() },
+      body.name + ' speaks',
+      `People within five tiles hear “${utter[1].trim()}”. ${reading(utter[1])}`
+    )
+  }
+  const shift = raw.match(/^move (?:this|the selected) building to \(?(\d+)\s*,\s*(\d+)\)?$/i)
+  if (shift) {
+    const b = w.buildings.find((b) => b.id === target.building)
+    if (!b) return reject('Select a building first.')
+    const to = { x: +shift[1], z: +shift[2] }
+    if (!tile(w, to) || to.x >= w.config.size) return reject('Choose coordinates on the map.')
+    const lot = relocation(w, b, to)
+    if (typeof lot === 'string') return reject(lot)
+    return issue(
+      { kind: 'move', building: b.id, point: to },
+      `Move the ${b.kind.toLowerCase()}`,
+      `It will stand at (${lot.x}, ${lot.z}) instead of (${b.x}, ${b.z}).`
+    )
+  }
+  const join = raw.match(
+    /^(?:build|make|lay|pave) a (?:road|bridge) (?:from|between) (.+?) (?:to|and) (.+)$/i
+  )
+  if (join) {
+    const [a, b] = [join[1], join[2]].map((s) => {
+      const list = w.villages.filter((v) => v.name.toLowerCase() === s.toLowerCase())
+      return list.length === 1 ? list[0] : undefined
+    })
+    if (!w.config.planet) return reject('Create a planetary world to use this power.')
+    if (!a || !b || a === b)
+      return reject('Name two different towns, as in “Build a road from Eldenwood to Vesper”.')
+    const route = survey(w, a, b)
+    if (typeof route === 'string') return reject(route)
+    const fresh = paving(w, route)
+    if (!fresh.length) return reject('These towns are already joined by road.')
+    const wet = fresh.filter((t) => t.h < 1).length
+    return issue(
+      { kind: 'road', from: a.id, to: b.id },
+      'Build a road',
+      `Pave ${fresh.length} tiles between ${a.name} and ${b.name}${wet ? `, bridging ${wet} tiles of water` : ''}.`
+    )
+  }
+  const end = raw.match(/^(?:lift|end|cancel) decree (\d+)$/i)
+  if (end) {
+    const d = decrees(w).find((d) => d.id === +end[1])
+    if (!d) return reject('That decree is no longer in force.')
+    return issue({ kind: 'lift', decree: d.id }, 'Lift a decree', d.label + ' will end now.')
   }
   const power = lookup(raw)
   if (power) {
@@ -433,18 +733,13 @@ export function plan(w: World, input: string, target: Selection = {}): Plan {
     return issue(
       { kind: 'speech', person: person.id, message },
       `Speak to ${person.name}`,
-      `Send a private teaching. “${message}”`
+      `Send a private teaching. “${message}” ${reading(message)}`
     )
   }
 
   if (s.includes('@')) return reject('Use a full name or select a resident and refer to “this person”.')
-  let days = 0
-  const duration = s.match(/ for (?:the next )?(\d+|a|an) (day|week|season|year)s?$/)
-  if (duration) {
-    days = (Number.isNaN(+duration[1]) ? 1 : +duration[1]) * units[duration[2]]
-    if (days < 1 || days > 120000) return reject('Choose a duration of 1 day to 1,000 years.')
-    s = s.slice(0, duration.index)
-  }
+  const { days, area } = scope
+  if (days && (days < 1 || days > 120000)) return reject('Choose a duration of 1 day to 1,000 years.')
   function climate(
     key: Rule['key'],
     value: number,
@@ -455,6 +750,15 @@ export function plan(w: World, input: string, target: Selection = {}): Plan {
   ) {
     if (!Number.isFinite(value) || value < low || value > high)
       return reject(`Choose a value from ${low} to ${high}${unit}.`)
+    if (area) {
+      if (key === 'oxygen')
+        return reject('Air mixes across the whole planet. Oxygen cannot differ by region.')
+      return issue(
+        { kind: key, value, days, area },
+        label,
+        `${area.label[0].toUpperCase() + area.label.slice(1)} • ${key === 'rain' ? 'rainfall' : 'climate baseline'} ${value}${unit}${days ? ` for ${days} day${days === 1 ? '' : 's'}` : ' until lifted'}. The rest of the world keeps ${w[key]}${unit}.`
+      )
+    }
     const active = w.rules.find((r) => r.key === key)
     const time = days
       ? ` for ${days} day${days === 1 ? '' : 's'}, then restore ${active?.before ?? w[key]}${unit}`
@@ -536,11 +840,6 @@ export function plan(w: World, input: string, target: Selection = {}): Plan {
       ? climate(key, value, 'Change temperature', '°C', -100, 100)
       : climate(key, value, 'Change atmospheric oxygen', '%', 1, 100)
   }
-  if (duration)
-    return reject(
-      'Timed changes currently support rain, temperature and oxygen. Remove the duration for other powers.'
-    )
-
   const life = s.match(
     /^(?:spawn|create|add|summon|bring|place|make) (?:(\d+|a|an) )?(?:new )?(?:humans?|people|persons?|individuals?|villagers?|inhabitants?|residents?|population)(?: here| at this location)?$/
   )
@@ -791,7 +1090,7 @@ function affected(w: World, p: Point, kind: 'forest' | 'mountain') {
 const grievous =
   /meteor|wildfire|flood|salt|blight|parch|destroy|confiscate|ruins|war$|burn the|erase|confuse|dictator|seal/i
 /** Attitudes follow individual traits, not a universal morality score. */
-function witness(w: World, p: Person, op: Op, event: string) {
+function witness(w: World, p: Person, op: Op, event: string): boolean {
   const skept = p.trait === 'Skeptical',
     devout = p.trait === 'Devout'
   const harmful =
@@ -811,6 +1110,7 @@ function witness(w: World, p: Person, op: Op, event: string) {
   p.memories.unshift(`Year ${Math.floor(w.day / YEAR) + 1} · ${memory}`)
   if (p.memories.length > 12) p.memories.length = 12
   p.thought = memory
+  return accepts
 }
 
 /** Commit a previously validated operation on the exact tick used to preview it. */
@@ -830,7 +1130,12 @@ export function enact(w: World, plan: Plan): void {
     const ctx = resolve(w, op.aim)
     const error = validate(power, ctx, progression(w).level)
     if (error) throw new Error(error)
-    power.apply(ctx)
+    const before = op.days ? standing(w) : undefined
+    for (const id of op.towns ?? [op.aim.village]) {
+      const site = resolve(w, { ...op.aim, village: id })
+      if (!op.towns || !validate(power, site, progression(w).level)) power.apply(op.towns ? site : ctx)
+    }
+    if (before) lapse(w, op, plan.title, before)
     const { person, village, point } = ctx
     // Personal powers write their own memories. Others are seen by those they touch.
     if (power.scope !== 'person')
@@ -839,12 +1144,17 @@ export function enact(w: World, plan: Plan): void {
         if (
           power.scope === 'land'
             ? worldDistance(w, point, p) > 10
-            : power.scope !== 'world' && p.village !== village.id
+            : power.scope !== 'world' && !(op.towns ?? [village.id]).includes(p.village)
         )
           continue
         witness(w, p, op, plan.title)
       }
-    const place = power.scope === 'person' ? person!.name : power.scope === 'village' ? village.name : ''
+    const place =
+      power.scope === 'person'
+        ? person!.name
+        : power.scope === 'village'
+          ? (op.towns ?? [village.id]).map((id) => w.villages.find((v) => v.id === id)!.name).join(', ')
+          : ''
     log(
       w,
       'divine',
@@ -860,15 +1170,22 @@ export function enact(w: World, plan: Plan): void {
   const village = 'village' in op ? w.villages.find((v) => v.id === op.village) : undefined
   if ('village' in op && !village) throw new Error('Unknown settlement.')
   let point = 'point' in op ? op.point : (person ?? village)
+  const before = op.days ? standing(w) : undefined
   const recipients = person
     ? [person]
-    : village
-      ? w.people.filter((p) => p.village === village.id)
-      : w.people
+    : op.group
+      ? members(w, op.group)
+      : village
+        ? w.people.filter((p) => p.village === village.id)
+        : w.people
   switch (op.kind) {
     case 'rain':
     case 'temperature':
     case 'oxygen': {
+      if (op.area && op.kind !== 'oxygen') {
+        zone(w, op.kind, op.value, op.area, op.days)
+        break
+      }
       const before = w.rules.find((r) => r.key === op.kind)?.before ?? w[op.kind]
       w.rules = w.rules.filter((r) => r.key !== op.kind)
       w[op.kind] = op.value
@@ -917,6 +1234,7 @@ export function enact(w: World, plan: Plan): void {
     case 'immortal':
     case 'noSleep':
       if (person) person[op.kind] = op.on
+      else if (op.group) for (const p of recipients) p[op.kind] = op.on
       else {
         w[op.kind] = op.on
         if (!op.on) for (const p of recipients) delete p[op.kind]
@@ -939,22 +1257,74 @@ export function enact(w: World, plan: Plan): void {
     case 'speech':
     case 'reveal':
       break
+    case 'utter': {
+      const { heard, accepted } = speak(w, op.message)
+      const body = embodied(w)!
+      log(
+        w,
+        'divine',
+        `${body.name} spoke to ${heard} ${heard === 1 ? 'person' : 'people'}, and ${accepted} agreed.`,
+        body,
+        body.id
+      )
+      return
+    }
+    case 'incarnate': {
+      const body = incarnate(w, op.point, op.name)
+      log(w, 'divine', `You walk among them as ${body.name}.`, body, body.id)
+      return
+    }
+    case 'move': {
+      const b = w.buildings.find((b) => b.id === op.building)
+      if (!b) throw new Error('This building no longer exists.')
+      point = relocate(w, b, op.point)
+      break
+    }
+    case 'road': {
+      const [a, b] = [op.from, op.to].map((id) => w.villages.find((v) => v.id === id)!)
+      const route = survey(w, a, b)
+      if (typeof route === 'string') throw new Error(route)
+      announce(w, a, b, pave(w, a, route))
+      break
+    }
+    case 'lift':
+      lift(w, op.decree)
+      break
   }
+  if (before && !['rain', 'temperature', 'oxygen'].includes(op.kind)) lapse(w, op, plan.title, before)
   const event = person && op.kind !== 'speech' ? `${plan.title} • ${person.name}` : plan.title
-  for (const p of recipients) {
+  const accepted: Person[] = []
+  const seen = 'area' in op && op.area ? recipients.filter((p) => within(w, op.area!, p)) : recipients
+  for (const p of op.kind === 'lift' ? [] : seen) {
     if (p.frozen || w.villages.find((v) => v.id === p.village)?.frozen) continue
     if ('point' in op && worldDistance(w, point ?? op.point, p) > 10) continue
-    witness(w, p, op, event)
+    if (op.kind === 'road' && p.village !== op.from && p.village !== op.to) continue
+    if (witness(w, p, op, event)) accepted.push(p)
   }
+  if (op.kind === 'speech' && w.config.planet) teach(w, op.message, accepted)
   const detail =
     op.kind === 'rain' || op.kind === 'oxygen' || op.kind === 'temperature'
-      ? ` · ${op.value}${op.kind === 'rain' ? '×' : op.kind === 'temperature' ? '°C' : '%'}${op.days ? ' for ' + op.days + ' days' : ''}`
+      ? ` · ${op.value}${op.kind === 'rain' ? '×' : op.kind === 'temperature' ? '°C' : '%'}${op.area ? ' · ' + op.area.label : ''}${op.days ? ' for ' + op.days + ' days' : ''}`
       : op.kind === 'genetics'
         ? ` · ${op.value}`
         : village
           ? ` · ${village.name}`
-          : ''
+          : op.group
+            ? ` · ${op.group.label}`
+            : ''
   log(w, 'divine', event + detail, point, person?.id)
+}
+
+/** Remember what a timed act switched on or off, so exactly that can be put back. */
+function lapse(w: World, op: Op, title: string, before: Map<string, unknown>) {
+  const changes = difference(before, standing(w))
+  if (!changes.length) return
+  const place =
+    op.group?.label ??
+    (op.kind === 'power' && lookup(op.phrase)!.scope === 'village'
+      ? (op.towns ?? [op.aim.village]).map((id) => w.villages.find((v) => v.id === id)?.name).join(', ')
+      : '')
+  schedule(w, title + (place && ' · ' + place), op.days!, changes)
 }
 
 /** Same initial state and random stream. Both paths execute real ticks and may diverge. */

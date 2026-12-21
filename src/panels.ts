@@ -21,12 +21,16 @@ import {
   tile,
   YEAR,
   type Selection,
+  type Building,
   type World,
   type Config,
   type Village,
   type Person,
 } from './model'
 import { marine, natural, seabed, shelf } from './biology'
+import { beliefs, embodiment } from './divinityUI'
+import { embodied } from './presence'
+import { decrees } from './decree'
 import { localTemperature } from './sim'
 import { progression } from './divine'
 import type { SaveInfo } from './storage'
@@ -151,7 +155,10 @@ export function overview(w: World, metric: 'population' | 'food' | 'faith') {
     row('Rainfall', w.rain + '×') +
     row('Disease', w.disease ? 'Present' : 'Absent') +
     row('Forests', num(w.tiles.reduce((a, b) => a + b.trees, 0)) + ' trees') +
-    w.rules.map((r) => row(r.key + ' restored in', r.end - w.day + ' days')).join('')
+    w.rules.map((r) => row(r.key + ' restored in', r.end - w.day + ' days')).join('') +
+    decrees(w)
+      .map((d) => row(d.label, d.end === undefined ? 'Until lifted' : d.end - w.day + ' days'))
+      .join('')
   )
 }
 export function people(w: World, q: string) {
@@ -257,8 +264,10 @@ export function inspect(w: World, s: Selection, following: boolean, tab: TownTab
       (p.prophet ? row('Calling', 'Prophet') : '') +
       (p.immortal || w.immortal ? row('Mortality', 'Immortal') : '') +
       (p.pregnant ? row('Child due in', p.pregnant - w.day + ' days') : '') +
-      `<div class="flex">${command('Bless this person', 'Bless', 'Heart')}${command((p.frozen ? 'Unfreeze' : 'Freeze') + ' this person', p.frozen ? 'Unfreeze' : 'Freeze', 'Snowflake')}${command('Make this person a prophet', 'Prophet', 'Sun')}</div>` +
+      `<div class="flex">${command('Bless this person', 'Bless', 'Heart')}${command((p.frozen ? 'Unfreeze' : 'Freeze') + ' this person', p.frozen ? 'Unfreeze' : 'Freeze', 'Snowflake')}${p.prophet ? command('Release this prophet', 'Release', 'Undo2') : command('Make this person a prophet', 'Prophet', 'Sun')}${embodied(w) && embodied(w) !== p ? command('Lay hands on this person', 'Lay hands', 'Heart') : ''}</div>` +
+      embodiment(w, p) +
       circumstances(w, p) +
+      beliefs(w, p) +
       details(w, p) +
       '<h3>Family</h3>' +
       (p.partner ? '<p>Partner</p>' + personLink(w, p.partner) : '<p>No current partner</p>') +
@@ -301,7 +310,8 @@ export function inspect(w: World, s: Selection, following: boolean, tab: TownTab
       row('Location', b.x + ', ' + b.z) +
       (seabed(tile(w, b)) ? row('Depth', -tile(w, b)!.h + ' steps below the sea') : '') +
       btn('village:' + v.id, v.name, 'House', 'line') +
-      btn('focus', 'Look closer', 'Target', 'line')
+      btn('focus', 'Look closer', 'Target', 'line') +
+      (w.config.planet ? renovate(b) : '')
     )
   if (v) {
     const pop = residents(w, v.id)
@@ -352,17 +362,46 @@ export function inspect(w: World, s: Selection, following: boolean, tab: TownTab
     row('Coordinates', t.x + ', ' + t.z) +
     row('Elevation', t.h + ' steps') +
     (t.h > 0
-      ? row('Temperature', num(localTemperature(w, t.h, t.z)) + '°C') +
+      ? row('Temperature', num(localTemperature(w, t.h, t.z, t.x)) + '°C') +
         row('Soil moisture', pct(t.moisture)) +
         row('Fertility', pct(t.fertility)) +
         row('Forage', num(t.food)) +
         row('Trees', t.trees)
       : seabed(t) && marine(w)
-        ? row('Water temperature', num(localTemperature(w, t.h, t.z)) + '°C') +
+        ? row('Water temperature', num(localTemperature(w, t.h, t.z, t.x)) + '°C') +
           row('Kelp and shellfish', num(t.food)) +
           row('Foundations', shelf(t) ? 'Possible' : 'Too deep')
         : '') +
-    `<div class="flex">${btn('focus', 'Explore surface', 'Target', 'chip')}${btn('build', 'Build', 'Hammer', 'chip')}${command('Spawn two humans', 'Create life', 'Users')}${btn('species', 'Species', 'Dna', 'chip')}${command('Create a mountain here', 'Raise mountain', 'Mountain')}${command('Plant a forest here', 'Plant forest', 'TreePine')}</div>`
+    `<div class="flex">${btn('focus', 'Explore surface', 'Target', 'chip')}${btn('build', 'Build', 'Hammer', 'chip')}${command('Spawn two humans', 'Create life', 'Users')}${btn('species', 'Species', 'Dna', 'chip')}${command('Create a mountain here', 'Raise mountain', 'Mountain')}${command('Plant a forest here', 'Plant forest', 'TreePine')}${command('Manifest here', 'Manifest', 'Eye')}${w.config.planet ? (embodied(w) ? command('Walk here', 'Walk here', 'Compass') : command('Walk among them', 'Walk among them', 'Users')) + command('Build a road here', 'Build road', 'MapPin') + (road(w, t) ? command('Remove the roads here', 'Remove road', 'Trash2') : '') : ''}</div>`
+  )
+}
+const road = (w: World, t: { x: number; z: number }) =>
+  w.villages.some((v) => v.roads.some((p) => p.x === t.x && p.z === t.z))
+/** Everything the architect can do to a building that already stands. */
+function renovate(b: Building) {
+  const kinds = ['House', 'Farm', 'Workshop', 'Market', 'Temple', 'Well', 'Tower', 'Windmill']
+  return (
+    '<h3>Architect</h3><div class="flex">' +
+    (b.progress < 1 ? command('Complete this building', b.ruin ? 'Restore' : 'Finish', 'Check') : '') +
+    btn('move', 'Move', 'Compass', 'chip') +
+    command('Demolish this building', 'Demolish', 'Trash2') +
+    '</div>' +
+    (b.ruin
+      ? ''
+      : '<p>Turn it into</p><div class="flex">' +
+        kinds
+          .filter((k) => k !== b.kind)
+          .map((k) => command('Turn this building into a ' + k.toLowerCase(), k, 'Hammer'))
+          .join('') +
+        '</div>' +
+        (b.kind === 'Farm'
+          ? ''
+          : '<p>Rebuild it in</p><div class="flex">' +
+            styles
+              .filter((_, i) => i !== (b.era ?? 0))
+              .map((s) => command(`Rebuild this in ${s.toLowerCase()} style`, s, 'House'))
+              .join('') +
+            '</div>'))
   )
 }
 export function powers(w: World, build = false, page: Page = 'Essentials') {
@@ -373,7 +412,13 @@ export function powers(w: World, build = false, page: Page = 'Essentials') {
     (build
       ? ['House', 'Farm', 'Windmill', 'Market', 'Workshop', 'Temple', 'Well', 'Tower']
           .map((k) => btn('cmd:Build a ' + k.toLowerCase() + ' here', k, 'House', 'line'))
-          .join('')
+          .join('') +
+        (w.config.planet
+          ? '<h3>Roads</h3>' +
+            btn('cmd:Build a road here', 'Road to the selected place', 'MapPin', 'line') +
+            btn('road', 'Road between two towns', 'Compass', 'line')
+          : '') +
+        '<p>Select a building on the map to move, convert, restyle or demolish it.</p>'
       : powerTabs(page) +
         '<div class="flex">' +
         btn('species', 'Create a species', 'Sprout', 'chip') +

@@ -8,6 +8,9 @@ import type { Society } from './society'
 import type { Adaptation, Reading } from './adaptation'
 import type { Nature } from './biology'
 import type { Route } from './territory'
+import type { Timer, Zone } from './decree'
+import type { Doctrine } from './doctrine'
+import type { Avatar, Incarnation, Presence } from './presence'
 // Serializable deterministic state. One tile is one render unit, +z points south.
 // Day 0 = spring 1, year 1. One compressed year = 120 days.
 export type Point = { x: number; z: number }
@@ -18,6 +21,8 @@ export type Tile = Point & {
   moisture: number
   food: number
   river: boolean
+  /** A deck that lets walkers cross water. */
+  bridge?: boolean
   biome?: 'ice' | 'desert' | 'steppe' | 'forest' | 'grass' | 'tundra' | 'tropic'
 }
 // integer h, sea at 0. h>=1 is land. trees integer 0..3, fertility and moisture 0..1, food 0..100.
@@ -53,6 +58,10 @@ export type Person = Point & {
   /** Lived experience of each need, updated by adaptation.ts. */
   felt?: Reading
   life?: Life
+  /** Convictions, the faith this person follows and the teachings they know. See doctrine.ts. */
+  creed?: number[]
+  sect?: number
+  heard?: number[]
   species?: number
   id: number
   name: string
@@ -132,6 +141,13 @@ export type Rule = { key: 'rain' | 'temperature' | 'oxygen'; before: number; end
 export type World = {
   migration?: Migration
   nature?: Partial<Nature>
+  /** Regional climates and timed acts. See decree.ts. */
+  zones?: Zone[]
+  timers?: Timer[]
+  doctrine?: Doctrine
+  presence?: Presence
+  avatar?: Avatar
+  incarnations?: Incarnation[]
   routes?: Route[]
   species?: Species[]
   tracked?: number[]

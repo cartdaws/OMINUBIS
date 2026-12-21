@@ -1,8 +1,9 @@
 import { feel, needs, reportAdaptation, setting, titles } from './adaptation'
 import { nature } from './biology'
 import { reportCulture } from './culture'
-import { examples, obstacle, progression } from './divine'
+import { examples, obstacle, progression, worldly } from './divine'
 import type { Power } from './edict'
+import { devotion } from './divinityUI'
 import { era } from './eras'
 import { reportMarket } from './markets'
 import { reportMigration } from './migration'
@@ -23,6 +24,9 @@ const emblems: Record<Domain, Icon> = {
   Society: 'FlaskConical',
   Territory: 'MapPin',
   Biology: 'Dna',
+  Faith: 'Sun',
+  Presence: 'Eye',
+  Architect: 'Hammer',
 }
 export type Page = Domain | 'Essentials'
 
@@ -31,7 +35,7 @@ export function powerTabs(current: Page) {
     `<button type="button" role="tab" aria-selected="${k === current}" class="${k === current ? 'active' : ''}" data-do="domain:${k}">${icon(i, 20)}<span>${k}</span><small>${count}</small></button>`
   return (
     '<div class="domains" role="tablist" aria-label="Domains of power">' +
-    tab('Essentials', 'Sparkles', examples.length) +
+    tab('Essentials', 'Sparkles', examples.length + worldly.length) +
     Object.entries(domains())
       .map(([k, list]) => tab(k as Domain, emblems[k as Domain], list.length))
       .join('') +
@@ -46,10 +50,11 @@ export function powerList(w: World, target: Selection, page: Page, query: string
   const catalog = Object.entries(domains()).flatMap(([k, list]) =>
     match ? list.filter(fits) : k === page ? list : []
   )
+  const advertised = w.config.planet ? [...worldly, ...examples] : examples
   const simple = match
-    ? examples.filter((s) => s.toLowerCase().includes(match))
+    ? advertised.filter((s) => s.toLowerCase().includes(match))
     : page === 'Essentials'
-      ? examples
+      ? advertised
       : []
   const rank = progression(w).level
   const entries = catalog
@@ -86,7 +91,7 @@ export function report(w: World, v: Village, tab: TownTab) {
     case 'Politics':
       return reportPolitics(w, v) + reportTerritory(w, v)
     case 'Culture':
-      return reportCulture(w, v) + reportMigration(w, v)
+      return devotion(w, v) + reportCulture(w, v) + reportMigration(w, v)
   }
   return ''
 }

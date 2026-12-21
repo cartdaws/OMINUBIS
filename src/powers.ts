@@ -2,7 +2,10 @@ import { naturePowers } from './biology'
 import { culturePowers } from './culture'
 import { earthPowers } from './earthPowers'
 import type { Context, Power } from './edict'
+import { faithPowers } from './doctrine'
 import { fatePowers } from './fatePowers'
+import { architectPowers } from './architect'
+import { presencePowers } from './presence'
 import { marketPowers } from './markets'
 import { migrationPowers } from './migration'
 import { politicalPowers } from './politics'
@@ -19,6 +22,9 @@ export type Domain =
   | 'Society'
   | 'Territory'
   | 'Biology'
+  | 'Faith'
+  | 'Presence'
+  | 'Architect'
 
 // Modules in the simulation import one another. Collect their powers on first
 // use, after every module has finished loading.
@@ -41,6 +47,9 @@ function build() {
     Society: societyPowers,
     Territory: territoryPowers,
     Biology: naturePowers,
+    Faith: faithPowers,
+    Presence: presencePowers,
+    Architect: architectPowers,
   }
   const words = new Map<string, Power>()
   const owner = new Map<Power, Domain>()
@@ -110,5 +119,17 @@ export const about: Record<Domain, { systems: string[]; risks: string }> = {
   Biology: {
     systems: ['Needs', 'Movement', 'Every society'],
     risks: 'This changes what bodies need or can do. How societies respond is not scripted.',
+  },
+  Faith: {
+    systems: ['Belief', 'Congregations', 'Politics'],
+    risks: 'Followers interpret doctrine for themselves. Pressure toward one faith can create another.',
+  },
+  Presence: {
+    systems: ['Witnesses', 'Rumor', 'Mortality'],
+    risks: 'People explain what they see in their own ways. A mortal body can tire, starve and die.',
+  },
+  Architect: {
+    systems: ['Buildings', 'Roads', 'Housing'],
+    risks: 'Homes, trade and work depend on what stands here. Residents adapt to the change you leave.',
   },
 }

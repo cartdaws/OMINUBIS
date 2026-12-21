@@ -6,10 +6,13 @@ import { societyDay } from './society'
 import { territoryDay } from './territory'
 import { adaptationDay } from './adaptation'
 import { marine, natural } from './biology'
-import { YEAR, clamp, hash, log, random, tile, type Config, type Tile, type World } from './model'
+import { YEAR, clamp, hash, log, random, tile, wrap, type Config, type Tile, type World } from './model'
 import { generate } from './world'
 import { avoidBuildings, spawn, peopleDay } from './people'
 import { found, civDay } from './civ'
+import { decreesDay, heatAt, rainAt } from './decree'
+import { doctrineDay } from './doctrine'
+import { presenceDay } from './presence'
 
 /** The state contains the entire random stream and no callbacks, shared config or derived caches. */
 export function createWorld(config: Config): World {
@@ -55,9 +58,18 @@ export function createWorld(config: Config): World {
 /** Latitude is measured from the center of a row. Seasons invert across the
  * equator and have less impact near it. The two-argument call remains the
  * original island temperature indicator. */
-export function localTemperature(w: World, height = 1, z?: number) {
+export function localTemperature(w: World, height = 1, z?: number, x?: number) {
   const season = Math.sin((2 * Math.PI * (w.day - 14)) / YEAR)
-  const lowland = w.temperature - 0.9 * (Math.max(height, w.config.planet ? 1 : height) - 1)
+  // Passing a longitude includes regional decrees.
+  const zone =
+    x === undefined || z === undefined || !w.zones?.length
+      ? 0
+      : heatAt(
+          w,
+          clamp(Math.round(z), 0, w.config.size / 2 - 1) * w.config.size +
+            wrap(Math.round(x), w.config.size)
+        )
+  const lowland = w.temperature + zone - 0.9 * (Math.max(height, w.config.planet ? 1 : height) - 1)
   if (!w.config.planet || z === undefined) return lowland + 9 * season
   const north = clamp(1 - (4 * (z + 0.5)) / w.config.size, -1, 1)
   const p = north * north
@@ -132,12 +144,13 @@ function wetChance(t: Tile, rain: number) {
 /** World-space precipitation used by both the renderer and soil model. */
 export function localRainfall(w: World, x: number, z: number): boolean {
   if (!w.config.planet) return w.raining
-  if (w.rain <= 0) return false
-  if (w.raining) return true
   const t = tile(w, { x, z })
   if (!t) return false
+  const rain = rainAt(w, t.z * w.config.size + t.x)
+  if (rain <= 0) return false
+  if (w.raining) return true
   const origin = (t.z - (t.z % REGION)) * w.config.size + t.x - (t.x % REGION)
-  return weatherRoll(hash(w.config.seed), w.day, origin) < wetChance(t, w.rain)
+  return weatherRoll(hash(w.config.seed), w.day, origin) < wetChance(t, rain)
 }
 
 function waterRegions(w: World, map: WeatherMap, list: number[], days: number) {
@@ -145,7 +158,8 @@ function waterRegions(w: World, map: WeatherMap, list: number[], days: number) {
     tiles,
     config: { size: n },
   } = w
-  const sea = marine(w)
+  const sea = marine(w),
+    zoned = !!w.zones?.length
   for (const origin of list) {
     const roll = weatherRoll(map.seed, w.day, origin)
     const row0 = Math.floor(origin / n)
@@ -159,9 +173,10 @@ function waterRegions(w: World, map: WeatherMap, list: number[], days: number) {
           if (sea) t.food = Math.min(60, t.food + 0.5 * days)
           continue
         }
-        const temp = air - 0.9 * (t.h - 1)
-        const chance = wetChance(t, w.rain)
-        const wet = w.rain > 0 && (w.raining || roll < chance)
+        const rain = zoned ? rainAt(w, i) : w.rain
+        const temp = air + (zoned ? heatAt(w, i) : 0) - 0.9 * (t.h - 1)
+        const chance = wetChance(t, rain)
+        const wet = rain > 0 && (w.raining || roll < chance)
         const river =
           tiles[i - n]?.river ||
           tiles[i + n]?.river ||
@@ -169,7 +184,7 @@ function waterRegions(w: World, map: WeatherMap, list: number[], days: number) {
           tiles[t.x === n - 1 ? i - n + 1 : i + 1].river
         // Approximate unsampled days with regional average precipitation.
         // The first update of a new world never integrates before day zero.
-        const water = 0.19 * ((wet ? 1 : 0) + (days - 1) * (chance + (1 - chance) * 0.035 * w.rain))
+        const water = 0.19 * ((wet ? 1 : 0) + (days - 1) * (chance + (1 - chance) * 0.035 * rain))
         const loss = 0.009 + 0.00045 * Math.max(0, temp) + 0.019 * t.moisture
         const recharge = river ? 0.05 * (1 - t.moisture) : 0
         t.moisture = clamp(t.moisture + water + days * (recharge - loss))
@@ -203,7 +218,7 @@ function planetaryClimate(w: World) {
       if (
         t.trees &&
         !localRainfall(w, t.x, t.z) &&
-        random(w) < clamp((localTemperature(w, t.h, t.z) - 5) / 20)
+        random(w) < clamp((localTemperature(w, t.h, t.z, t.x) - 5) / 20)
       )
         ignite(w, t)
     }
@@ -307,9 +322,11 @@ export function advance(w: World, days: number) {
         migrationDay(w)
         societyDay(w)
         adaptationDay(w)
+        doctrineDay(w)
       }
       if (!w.people.length) log(w, 'society', 'The last inhabitant has died.', w.villages[0])
     }
+    presenceDay(w)
     // Abandoned places keep decaying after the last resident is gone.
     territoryDay(w)
     for (let j = w.rules.length - 1; j >= 0; --j) {
@@ -320,6 +337,7 @@ export function advance(w: World, days: number) {
       const name = { rain: 'Rainfall', temperature: 'Temperature', oxygen: 'Atmospheric oxygen' }[r.key]
       log(w, 'divine', name + ' returned to its former level.')
     }
+    decreesDay(w)
     if (w.day % 5 === 0) record(w)
   }
 }

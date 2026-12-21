@@ -22,7 +22,7 @@ export function draft(w: World, target: Point): Draft {
 function location(w: World, p: Point) {
   const t = tile(w, p)!
   const address = w.config.planet ? coordinates(w, p) : t.x + ', ' + t.z
-  return address + ' · ' + (t.biome ?? 'land') + ' · ' + num(localTemperature(w, t.h, t.z)) + '°C'
+  return address + ' · ' + (t.biome ?? 'land') + ' · ' + num(localTemperature(w, t.h, t.z, t.x)) + '°C'
 }
 
 export function editor(w: World, { kind, count, point }: Draft) {

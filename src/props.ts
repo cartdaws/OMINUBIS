@@ -50,6 +50,7 @@ const height = (w: World, p: Point) => (tile(w, p)?.h ?? 0) * RISE
 // Submerged towns are drawn a little below the surface, whatever their true depth.
 export const BED = -2.45
 export const near = 3
+const DECK = 0.2
 // Walls and roofs of engineered, industrial and electric towns.
 const eraWalls = [0xd9d2c3, 0xb5614a, 0xe9eef0],
   eraRoofs = [
@@ -186,6 +187,10 @@ class Architecture {
         const x = project(p)
         if (x === undefined) continue
         const y = height(w, p)
+        if (tile(w, p)?.bridge) {
+          this.deck(w, p, x)
+          continue
+        }
         if (y < RISE) continue
         this.seed = (p.x + 79 * p.z) * 917
         b.at(x, y, p.z)
@@ -210,6 +215,22 @@ class Architecture {
           )
         }
       }
+  }
+  /** One tile of bridge. Rails follow the crossing, and posts stand in the water. */
+  private deck(w: World, p: Point, x: number) {
+    const b = this.b
+    const joins = (dx: number, dz: number) => {
+      const t = tile(w, { x: p.x + dx, z: p.z + dz })
+      return !!t && (t.bridge || w.villages.some((v) => v.roads.some((r) => r.x === t.x && r.z === t.z)))
+    }
+    const along =
+      (joins(1, 0) ? 1 : 0) + (joins(-1, 0) ? 1 : 0) > (joins(0, 1) ? 1 : 0) + (joins(0, -1) ? 1 : 0)
+    b.at(x, DECK, p.z, along ? Math.PI / 2 : 0)
+    for (let i = -2; i <= 2; i++) b.box(0, 0, i * 0.2, 0.94, 0.07, 0.17, i % 2 ? 0xb98250 : 0xcb9560)
+    for (const i of sign) {
+      b.box(i * 0.44, 0.2, 0, 0.06, 0.06, 1.02, bark)
+      for (const j of sign) b.box(i * 0.44, -0.12, j * 0.36, 0.09, 0.62, 0.09, beam)
+    }
   }
   /** Sand and coral under and around a submerged town, seen through clear water. */
   floor(w: World, cells: Map<number, number>) {
@@ -888,7 +909,7 @@ export class Props {
           ? BED + 0.5 + 0.12 * Math.sin(time * 1.7 + id)
           : 0
     pose.lift = (pose.lift ?? 0) + (aloft - (pose.lift ?? 0)) * (dt === -1 ? 1 : Math.min(1, dt * 3))
-    pose.y = (ground > 0 ? ground : move.fly ? 0 : -0.24) + pose.lift
+    pose.y = (ground > 0 ? ground : cell?.bridge ? DECK + 0.03 : move.fly ? 0 : -0.24) + pose.lift
     const { x, y, z, angle } = pose
     if (!selected && (this.lod < 0.68 || (w.people.length > 600 && this.lod < 1.46))) {
       b.at(x, y, z)
@@ -945,6 +966,12 @@ export class Props {
     if (move.fly) {
       const beat = pose.lift > 0.2 ? 0.5 * Math.sin(time * 11 + id) : -0.9
       for (const i of sign) b.box(i * 0.3, 0.4 + 0.1 * beat, -0.14, 0.42, 0.03, 0.24, ivory, i * beat)
+    }
+    if (w.avatar?.person === id) {
+      // Only the player sees this mark. Nobody in the world can.
+      const y = head + 0.62 + 0.05 * Math.sin(time * 2.4)
+      b.box(0, y, 0, 0.13, 0.13, 0.13, 0xfff4c2, time * 1.4, Math.PI / 4)
+      b.box(0, y - 0.14, 0, 0.05, 0.08, 0.05, gold)
     }
     if (p.prophet) {
       for (const i of sign) {

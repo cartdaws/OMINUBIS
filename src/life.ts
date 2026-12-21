@@ -1,5 +1,7 @@
 import { YEAR, clamp, hash, wrap, type Person, type World } from './model'
 import { gridDistance } from './civ'
+import { discuss, estranged } from './doctrine'
+import { rumor } from './presence'
 
 export interface Life {
   mood: string
@@ -267,7 +269,8 @@ export function socialCircle(w: World, residents: Person[], ids: Map<number, Per
 export function interact(w: World, p: Person, q: Person) {
   const a = p.life!,
     b = q.life!
-  const care = a.empathy + affinity(p, q.id) / 150 + (p.job === 'Healer' ? 0.4 : 0)
+  const care =
+    a.empathy + 0.12 * (p.creed?.[0] ?? 0) + affinity(p, q.id) / 150 + (p.job === 'Healer' ? 0.4 : 0)
   if (
     p.age >= 14 * YEAR &&
     p.energy >= 12 &&
@@ -306,7 +309,10 @@ export function interact(w: World, p: Person, q: Person) {
     ['Gathering', 'Gathering wood', 'Building', 'Farming', 'Crafting', 'Healing', 'Playing'].includes(
       p.action
     )
-  const conflict = !practical && Math.abs(gap) > 45 + 30 * Math.min(a.empathy, b.empathy)
+  const conflict =
+    !practical &&
+    (Math.abs(gap) > 45 + 30 * Math.min(a.empathy, b.empathy) ||
+      estranged(w, p, q) > 0.35 + 0.65 * Math.min(a.empathy, b.empathy))
   const feedback = (s: Life) => (conflict ? -18 + 12 * s.empathy : 6 + 6 * s.sociability)
   connect(w, p, q, feedback(a))
   connect(w, q, p, feedback(b))
@@ -318,6 +324,8 @@ export function interact(w: World, p: Person, q: Person) {
     p.faith = clamp(p.faith + gap * persuasion(p, q), -100, 100)
     q.faith = clamp(q.faith - gap * persuasion(q, p), -100, 100)
   }
+  rumor(w, p, q)
+  if (!practical) discuss(w, p, q, conflict)
   p.action = q.action = 'Talking'
   if (conflict) {
     a.mood = b.mood = 'Frustrated'

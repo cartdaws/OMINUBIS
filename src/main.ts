@@ -21,6 +21,7 @@ import { Sound } from './sound'
 import { hud } from './hud'
 import { $, btn, ib, icon, escape as e, title, num, date, food, faith, type Icon } from './ui'
 import * as panels from './panels'
+import { faith as faithPage, faiths } from './divinityUI'
 import { powerList, type Page, type TownTab } from './civilizationUI'
 import { save, load, list, remove } from './storage'
 import { plan, forecast, enact, type Plan } from './divine'
@@ -45,7 +46,8 @@ let hideLabels = false
 let domain: Page = 'Essentials',
   townTab: TownTab = 'Overview'
 let speciesDraft: Draft | undefined
-let familyId = 0
+let familyId = 0,
+  faithId = 0
 const sound = new Sound()
 const panel = $('#panel'),
   backdrop = $('#backdrop')
@@ -164,6 +166,11 @@ function refresh() {
     panel.innerHTML = page === 'family' ? family(w, familyId) : tracked(w)
     panel.scrollTop = before
   }
+  if (!modal && (page === 'faith' || page === 'congregation') && !panel.matches(':active')) {
+    const before = panel.scrollTop
+    panel.innerHTML = page === 'faith' ? faiths(w) : faithPage(w, faithId)
+    panel.scrollTop = before
+  }
   if (!modal && ['world', 'inspect'].includes(page) && !panel.matches(':active')) {
     const before = panel.scrollTop
     panel.innerHTML =
@@ -240,6 +247,9 @@ function show(name: string) {
     case 'world':
       open(name, panels.overview(w, metric))
       break
+    case 'faith':
+      open(name, faiths(w))
+      break
     case 'inspect':
       open(name, panels.inspect(w, selection, following, townTab))
       break
@@ -298,7 +308,7 @@ function show(name: string) {
  <h3>How to play</h3><p>Drag to turn the planet. Select a settlement to visit, or double-click the globe to land. Use G to return to orbit. Scroll or pinch to zoom. Right-drag or rotate with two fingers to orbit. Select land, a building or a person to inspect it.</p>
  <p>Space pauses time. Use 1, 2, 3 for speed, Q and E to orbit, / for commands and Esc to close. Tap the date to travel through time.</p>
  <p>Commands use a local vocabulary. Choose Powers to browse every domain. You can name a place or person, as in “Open a school in Eldenwood”. Save branches from the world name menu.</p>
- ${btn('worlds', 'Worlds & saves', 'Save', 'line')}<small>OMINUBIS · Civilization 0.3</small>`,
+ ${btn('worlds', 'Worlds & saves', 'Save', 'line')}<small>OMINUBIS · Divinity 0.4</small>`,
         true
       )
       break
@@ -476,6 +486,15 @@ async function act(action: string) {
       familyId = +id
       open('family', family(w, +id))
       break
+    case 'faith':
+      if (!id) {
+        if (page === a && !modal) close()
+        else show(a)
+        break
+      }
+      faithId = +id
+      open('congregation', faithPage(w, faithId))
+      break
     case 'tracked':
       open('tracked', tracked(w))
       break
@@ -560,17 +579,29 @@ async function act(action: string) {
       break
     case 'edit':
     case 'talk':
+    case 'proclaim':
+    case 'utter':
+    case 'road':
+    case 'move': {
       close(true)
+      const [v, u] = w.villages
       if (a === 'talk') input.value = 'Tell this person: '
+      if (a === 'proclaim') input.value = 'Proclaim: '
+      if (a === 'utter') input.value = 'Say: '
+      if (a === 'move') input.value = 'Move this building to '
+      if (a === 'road') input.value = `Build a road from ${v.name} to ${u?.name ?? ''}`
       input.focus()
       break
+    }
     case 'enact':
       if (pending && !pending.error) {
         mark()
-        enact(w, pending)
+        const done = pending
+        enact(w, done)
         input.value = ''
-        toast(pending.title)
+        toast(done.title)
         close()
+        if (done.op?.kind === 'incarnate' && w.avatar) await act('person:' + w.avatar.person)
       }
       break
     case 'skip':

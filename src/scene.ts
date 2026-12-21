@@ -6,6 +6,7 @@ import { Props } from './props'
 import { Sky } from './sky'
 import { Sea } from './sea'
 import { Orbit } from './orbit'
+import { Radiance } from './radiance'
 import { localRainfall, localTemperature } from './sim'
 
 const { Vector2, Vector3, Vector4, Quaternion, Matrix4, Spherical, Box3, Sphere, Raycaster } = T
@@ -33,6 +34,7 @@ export class Scene {
   private ambient = new T.HemisphereLight(0xe0f6ff, 0xecd2cf, 1.82)
   private sky = new Sky()
   private sea = new Sea()
+  private radiance = new Radiance()
   nightCycle = false
   private terrain = new Terrain()
   private props = new Props(this.scene, this.camera)
@@ -91,6 +93,7 @@ export class Scene {
       this.sun.target,
       this.ambient,
       this.ring,
+      this.radiance.group,
       this.rain
     )
     this.scene.fog = new T.Fog(0xa3d5e4, 153, 240)
@@ -221,7 +224,7 @@ export class Scene {
   private updateRain(w: World) {
     this.rain.visible = this.weather > 0.1
     if (!this.rain.visible) return
-    const snow = localTemperature(w, tile(w, this.center)?.h, this.center.z) < 0
+    const snow = localTemperature(w, tile(w, this.center)?.h, this.center.z, this.center.x) < 0
     const matrix = new T.Matrix4()
     const radius = clamp(40 / this.level, 4, 75)
     this.rain.material.opacity = this.weather * (snow ? 0.86 : 0.45)
@@ -291,6 +294,9 @@ export class Scene {
           w.people.length,
           w.temperature,
           w.raining,
+          w.presence?.x,
+          w.presence?.z,
+          w.avatar?.person,
           JSON.stringify(selection),
         ].join('/')
       : ''
@@ -353,6 +359,16 @@ export class Scene {
     )
     this.props.update(w, Math.min(dt, 0.12), paused, this.level, this.center, selection, darkness)
     this.updateRain(w)
+    const glow = w.presence
+    this.radiance.update(
+      glow && {
+        x: w.config.planet ? glow.x + n * Math.round((this.center.x - glow.x) / n) : glow.x,
+        y: this.ground(glow),
+        z: glow.z,
+      },
+      this.clock,
+      darkness
+    )
     const item = selection?.person
       ? w.people.find((p) => p.id === selection.person)
       : selection?.building
