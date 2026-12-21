@@ -1,3 +1,7 @@
+import type { Politics } from './politics'
+import type { Market } from './markets'
+import type { Culture } from './culture'
+import type { Migration } from './migration'
 import type { Life } from './life'
 import type { Species } from './species'
 // Serializable deterministic state. One tile is one render unit, +z points south.
@@ -39,6 +43,7 @@ export type Genes = {
   resistance: number
 }
 export type Person = Point & {
+  coins?:number
   life?: Life
   species?: number
   id: number
@@ -87,6 +92,9 @@ export type FoodFlow = {
   farms: number
 }
 export type Village = Point & {
+  politics?: Politics
+  market?: Market
+  culture?: Culture
   flow?: FoodFlow
   id: number
   name: string
@@ -108,6 +116,7 @@ export type EventKind =
 export type Chronicle = { day: number; text: string; kind: EventKind; point?: Point; person?: number }
 export type Rule = { key: 'rain' | 'temperature' | 'oxygen'; before: number; end: number }
 export type World = {
+  migration?: Migration
   species?: Species[]
   tracked?: number[]
   config: Config

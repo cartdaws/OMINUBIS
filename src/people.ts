@@ -315,6 +315,7 @@ function work(
   obstacles: Map<number, Building>,
   body: ReturnType<typeof adaptations>
 ) {
+  if (p.action === 'Migrating') return
   displace(w, p, obstacles, false)
   const adult = p.age >= workAge
   if (p.age === workAge || p.prophet || (adult && ((p.id + w.day) % 30 === 0 || p.job === 'Child'))) {
@@ -448,6 +449,10 @@ function physiology(w: World, c: Community, p: Person, ration: number) {
 }
 
 function death(w: World, p: Person, cause: string, ids: Map<number, Person>) {
+  if(p.coins){
+    const home = w.villages.find(v => v.id===p.village)
+    if(home){home.wealth+=p.coins; p.coins=0}
+  }
   w.deaths++
   w.dead[p.id] = { name: p.name, parents: p.parents, day: w.day }
   if (w.afterlife) w.souls.push(p)
@@ -526,7 +531,7 @@ function conversation(w: World, p: Person, q: Person | undefined) {
 
 function social(w: World, c: Community, ids: Map<number, Person>) {
   const residents = c.residents
-  const able = (p: Person) => !p.frozen && p.health > 55 && p.hunger < 40 && p.age >= adulthood
+  const able = (p: Person) => p.action !== 'Migrating' && !p.frozen && p.health > 55 && p.hunger < 40 && p.age >= adulthood
   const visit = w.config.planet ? socialCircle(w, residents, ids) : undefined
   const candidates = new Map<number, Person[]>()
   const sizes = new Map<number, number>()

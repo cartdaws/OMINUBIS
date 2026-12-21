@@ -1,3 +1,7 @@
+import {politicsDay} from './politics'
+import {marketsDay} from './markets'
+import {cultureDay} from './culture'
+import {migrationDay} from './migration'
 import { YEAR, clamp, hash, log, random, tile, type Config, type Tile, type World } from './model'
 import { generate } from './world'
 import { avoidBuildings, spawn, peopleDay } from './people'
@@ -284,6 +288,12 @@ export function advance(w: World, days: number) {
     if (previousPopulation) {
       peopleDay(w)
       civDay(w)
+      if (w.config.planet && w.people.length) {
+        marketsDay(w)
+        cultureDay(w)
+        politicsDay(w)
+        migrationDay(w)
+      }
       if (!w.people.length) log(w, 'society', 'The last inhabitant has died.', w.villages[0])
     }
     for (let j = w.rules.length - 1; j >= 0; --j) {

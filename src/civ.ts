@@ -1,3 +1,4 @@
+import {tradeFactor} from './politics'
 import { YEAR, clamp, dist, hash, log, random, tile, worldDistance, wrap } from './model'
 import type { Building, Person, Point, Tile, Village, World } from './model'
 import { localTemperature } from './sim'
@@ -414,7 +415,7 @@ function govern(w: World, v: Village, people: Person[], temple: boolean, faith: 
   if (temple && v.religion !== 'None' && v.religion !== 'Free thinkers') {
     for (const p of people) if (p.faith > 0) p.faith = clamp(p.faith + 0.3, -100, 100)
   }
-  if (people.length < 4) return
+  if (w.config.planet || people.length < 4) return
   const leader = people.find((p) => p.id === v.leader)
   const revolt = v.stability < 32 && !!leader && random(w) < 0.28
   if (!leader || revolt || (v.government === 'Council' && w.day % (YEAR * 4) === 0)) {
@@ -486,7 +487,7 @@ function economy(w: World, v: Village, people: Person[]) {
     builders = 0,
     artisans = 0
   for (const p of people) {
-    if (p.age >= 14 * YEAR && p.health > 25) {
+    if (p.action !== 'Migrating' && p.age >= 14 * YEAR && p.health > 25) {
       ++workers
       // Skill scales the specialist contribution while leaving the worker count unchanged.
       if (p.action === 'Farming') farmers += 1 + 0.5 * (p.life?.skills.Farmer ?? 0)
@@ -562,10 +563,10 @@ function economy(w: World, v: Village, people: Person[]) {
 // Exchange between hungry and well-stocked neighbors. Difficult terrain raises transport costs.
 function trade(w: World, groups: Map<Village, Person[]>) {
   for (const [buyer, people] of groups) {
-    if (buyer.food > 7 * people.length || buyer.wealth < 1) continue
+    if (buyer.market?.embargo || buyer.food > 7 * people.length || buyer.wealth < 1) continue
     for (const [seller, workers] of groups) {
       if (
-        seller === buyer ||
+        seller === buyer || seller.market?.embargo ||
         seller.food < 18 * workers.length ||
         !w.buildings.some((b) => b.kind === 'Market' && b.progress === 1 && b.village === seller.id)
       )
@@ -580,7 +581,7 @@ function trade(w: World, groups: Map<Village, Person[]>) {
         })!
         cost += 0.01 + Math.max(0, t.h - 3) * 0.025 + (t.h < 1 ? 0.15 : 0)
       }
-      const unit = cost * seller.price
+      const unit = (1+(cost-1)*(buyer.market?.caravans || seller.market?.caravans ? 0.5:1))*seller.price*tradeFactor(buyer,seller)
       if (unit >= buyer.price) continue
       const amount = Math.floor(
         Math.min(seller.food - 14 * workers.length, buyer.wealth / unit, 5 * people.length)
