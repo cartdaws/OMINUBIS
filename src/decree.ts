@@ -11,7 +11,13 @@ export type Area = { label: string } & (
   | { kind: 'biome'; biomes: string[] }
   | { kind: 'near'; x: number; z: number; radius: number }
 )
-export type Zone = { id: number; key: 'rain' | 'temperature'; value: number; area: Area; end?: number }
+export type Zone = {
+  id: number
+  key: 'rain' | 'temperature' | 'oxygen'
+  value: number
+  area: Area
+  end?: number
+}
 
 const bands: [RegExp, Omit<Extract<Area, { kind: 'band' }>, 'kind'>][] = [
   [/^(?:tropics|tropical lands|equator)$/, { label: 'the tropics', from: -23.5, to: 23.5 }],
@@ -76,7 +82,7 @@ export function within(w: World, area: Area, p: Point) {
 }
 
 // Derived lookup for the climate model. Rebuilt whenever a zone changes.
-type Field = { key: string; rain: Float32Array; heat: Float32Array }
+type Field = { key: string; rain: Float32Array; heat: Float32Array; air: Float32Array }
 const fields = new WeakMap<World, Field>()
 function field(w: World) {
   const key = JSON.stringify(w.zones)
@@ -86,10 +92,11 @@ function field(w: World) {
     key,
     rain: new Float32Array(w.tiles.length).fill(NaN),
     heat: new Float32Array(w.tiles.length).fill(NaN),
+    air: new Float32Array(w.tiles.length).fill(NaN),
   }
   // Later decrees override earlier ones where they overlap.
   for (const zone of w.zones!) {
-    const target = zone.key === 'rain' ? made.rain : made.heat
+    const target = { rain: made.rain, temperature: made.heat, oxygen: made.air }[zone.key]
     for (let i = 0; i < w.tiles.length; i++) if (within(w, zone.area, w.tiles[i])) target[i] = zone.value
   }
   fields.set(w, made)
@@ -106,6 +113,13 @@ export function heatAt(w: World, i: number) {
   if (!w.zones?.length) return 0
   const local = field(w).heat[i]
   return Number.isNaN(local) ? 0 : local - w.temperature
+}
+/** Percent of oxygen in the air over one place. */
+export function airAt(w: World, p: Point) {
+  if (!w.zones?.length) return w.oxygen
+  const n = w.config.size
+  const local = field(w).air[Math.round(p.z) * n + (((Math.round(p.x) % n) + n) % n)]
+  return local === undefined || Number.isNaN(local) ? w.oxygen : local
 }
 export function zone(w: World, key: Zone['key'], value: number, area: Area, days: number) {
   const same = JSON.stringify(area)
@@ -199,7 +213,9 @@ export type Standing = { id: number; label: string; end?: number }
 const wording = (w: World, z: Zone) =>
   z.key === 'rain'
     ? `Rainfall ${z.value}× · ${z.area.label}`
-    : `Climate baseline ${z.value}°C · ${z.area.label}`
+    : z.key === 'oxygen'
+      ? `Oxygen ${z.value}% · ${z.area.label}`
+      : `Climate baseline ${z.value}°C · ${z.area.label}`
 /** Regional and timed acts in force, for the interface and for lifting them early. */
 export const decrees = (w: World): Standing[] => [
   ...(w.zones ?? []).map((z) => ({ id: z.id, label: wording(w, z), end: z.end })),

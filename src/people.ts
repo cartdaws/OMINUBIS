@@ -28,6 +28,7 @@ import {
 import { housing as beds } from './eras'
 import { drawn, obey, will } from './presence'
 import { keeps, toolRate, water, workday } from './society'
+import { airAt } from './decree'
 import { adaptations } from './species'
 import {
   affinity,
@@ -449,6 +450,25 @@ function appetite(w: World, p: Person) {
   return Math.max(0, p.hunger - untilNextMeal) / 20
 }
 
+/** In a shortage those who bring food in, or can pay for it, eat first, and parents
+ * feed their children. Towns that hold savings in common or serve free meals share alike. */
+function shares(w: World, c: Community, ids: Map<number, Person>) {
+  if (keeps(c.v, 'commons') || c.v.market?.freeMeals) return
+  const purse = c.residents.reduce((sum, p) => sum + (p.coins ?? 0), 0) / c.residents.length
+  const own = (p: Person) =>
+    0.5 +
+    (p.action === 'Gathering' || p.action === 'Farming' ? 0.6 : 0) +
+    (purse > 0.01 ? 0.5 * clamp((p.coins ?? 0) / purse / 2) : 0.25)
+  const claim = (p: Person) => {
+    if (p.age >= workAge) return own(p)
+    const parents = p.parents.map((id) => ids.get(id)).filter((q) => q && q.village === p.village)
+    return parents.length ? Math.max(...parents.map((q) => own(q!))) : 0.5
+  }
+  const weights = c.residents.filter((p) => !p.frozen).map((p) => ({ p, claim: claim(p) }))
+  const total = weights.reduce((sum, { p, claim }) => sum + claim * appetite(w, p), 0)
+  return new Map(weights.map(({ p, claim }) => [p.id, clamp((c.v.food * claim) / (total || 1))]))
+}
+
 function physiology(w: World, c: Community, p: Person, ration: number) {
   const temp = localTemperature(w, tile(w, p)?.h, p.z, p.x) - adaptations(w, p).comfort
   const shelter = clamp(c.housing / c.residents.length)
@@ -461,7 +481,7 @@ function physiology(w: World, c: Community, p: Person, ration: number) {
   // Low-metabolism residents tolerate a shortage longer, so a shared ration
   // need not produce synchronized deaths across an entire population.
   const starvation = Math.max(0, p.hunger - 54) * 0.14 * clamp(p.genes.metabolism ** 2, 0.4, 2)
-  let damage = starvation + stress * 0.28 + Math.max(0, 15 - w.oxygen) * 0.9
+  let damage = starvation + stress * 0.28 + Math.max(0, 15 - airAt(w, p)) * 0.9
   const elderly = Math.max(0, p.age / YEAR - p.genes.lifespan)
   damage += elderly * 0.8
   const drying = parched(w, p, c.water)
@@ -482,7 +502,7 @@ function physiology(w: World, c: Community, p: Person, ration: number) {
   if (p.health === 0)
     return p.hunger > 75
       ? 'starvation'
-      : w.oxygen < 15
+      : airAt(w, p) < 15
         ? 'thin air'
         : stress
           ? 'exposure'
@@ -723,14 +743,17 @@ export function peopleDay(w: World) {
       const intake =
         (p.age < workAge ? 0.5 : 1) * p.genes.metabolism * diet(w, p) * (p.pregnant ? 1.1 : 1)
       const sun = basking(w, p) * (keeps(c.v, 'noon') ? 1.25 : 1)
-      p.hunger = Math.max(0, p.hunger + 20 * intake * (1 - sun))
+      // An underfed body slows down, so a small shortfall is hard but survivable.
+      const spare = w.config.planet ? 1 - 0.3 * clamp((p.hunger - 25) / 45) : 1
+      p.hunger = Math.max(0, p.hunger + 20 * intake * spare * (1 - sun))
       need += appetite(w, p)
     }
     if (c.v.frozen) continue
     const ration = need > 0 ? clamp(c.v.food / need) : 0
+    const claims = ration < 1 && w.config.planet ? shares(w, c, ids) : undefined
     for (const p of c.residents) {
       if (p.frozen) continue
-      const cause = physiology(w, c, p, ration)
+      const cause = physiology(w, c, p, claims?.get(p.id) ?? ration)
       if (cause) death(w, p, cause, ids)
     }
   }

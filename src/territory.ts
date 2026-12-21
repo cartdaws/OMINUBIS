@@ -14,7 +14,9 @@ import {
   type Village,
   type World,
 } from './model'
-import { relation, strain } from './politics'
+import { strike } from './creation'
+import { mourn, relation, resent, strain, tide } from './politics'
+import { might, wounds } from './war'
 import { townPower, vacant, type Power } from './edict'
 import { intelligible, society } from './society'
 
@@ -63,10 +65,8 @@ function borders(w: World, towns: Map<Village, Person[]>) {
       } else if (status !== 'War' && fought) {
         a.wars = a.wars.filter((id) => id !== u.id)
         b.wars = b.wars.filter((id) => id !== v.id)
-        // The side with more order and reserves left dictates the frontier.
-        const strength = (t: Village) =>
-          t.stability + clamp(t.food / (1 + 10 * mouths(w, towns.get(t)!))) * 20
-        const [winner, loser] = strength(v) >= strength(u) ? [v, u] : [u, v]
+        // The side that had the better of the fighting dictates the frontier.
+        const [winner, loser] = tide(v, u) >= 0 ? [v, u] : [u, v]
         winner.society!.territory = Math.min(8, winner.society!.territory + 3)
         loser.society!.territory = Math.max(-8, loser.society!.territory - 3)
         log(w, 'society', `${winner.name} took borderlands from ${loser.name} in the settlement.`, loser)
@@ -79,17 +79,26 @@ function borders(w: World, towns: Map<Village, Person[]>) {
       // Overlapping claims hurt most when either side is short of food.
       const scarce = (t: Village) => clamp(1 - t.food / (1 + 10 * mouths(w, towns.get(t)!)))
       const pressure = (1 - distance / span) * (0.8 + scarce(v) + scarce(u))
-      if (status !== 'Alliance') strain(v, u, pressure + 0.4 * (1 - intelligible(v, u)))
+      if (status === 'Alliance') continue
+      strain(v, u, pressure + 0.4 * (1 - intelligible(v, u)))
+      // Hungry people resent whoever farms the land between them.
+      resent(v, u, 1.5 * (1 - distance / span) * scarce(v))
+      resent(u, v, 1.5 * (1 - distance / span) * scarce(u))
     }
   // Fighting injures particular people, who can no longer work or care as before.
   for (const [v, people] of towns) {
     if (!v.society!.wars.length) continue
-    const risk = v.politics?.militia ? 0.03 : 0.06
-    for (const p of people)
-      if (p.age >= 18 * YEAR && p.age < 60 * YEAR && hash(`${p.id}/${w.day}/war`) / 4294967296 < risk) {
-        p.health = Math.min(p.health, Math.max(8, p.health - 22))
-        if (p.health < 70) remember(w, p, 'Was wounded in the fighting.')
-      }
+    const foes = [...towns].filter(([u]) => v.society!.wars.includes(u.id))
+    const theirs = Math.max(0, ...foes.map(([u, group]) => might(w, u, group)))
+    if (!theirs) continue
+    const hurt = new Map(
+      wounds(w, v, people, theirs / (theirs + might(w, v, people))).map(({ p, harm }) => [p, harm])
+    )
+    const lost = strike(w, [...hurt.keys()], 'the fighting', (p) => hurt.get(p)!)
+    if (!lost) continue
+    mourn(v, lost)
+    log(w, 'society', `${lost} from ${v.name} died in the fighting.`, v)
+    for (const [u] of foes) resent(v, u, 4 * lost)
   }
 }
 

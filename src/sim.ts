@@ -10,7 +10,7 @@ import { YEAR, clamp, hash, log, random, tile, wrap, type Config, type Tile, typ
 import { generate } from './world'
 import { avoidBuildings, spawn, peopleDay } from './people'
 import { found, civDay } from './civ'
-import { decreesDay, heatAt, rainAt } from './decree'
+import { airAt, decreesDay, heatAt, rainAt } from './decree'
 import { doctrineDay } from './doctrine'
 import { presenceDay } from './presence'
 
@@ -211,10 +211,14 @@ function planetaryClimate(w: World) {
   for (let z = 0; z < map.seaLevel.length; z++) map.seaLevel[z] = localTemperature(w, 1, z)
   waterRegions(w, map, map.daily, 1)
   waterRegions(w, map, map.remote[w.day % INTERVAL], Math.min(w.day, INTERVAL))
-  if (w.oxygen > 15 && !w.raining) {
-    const risk = 0.04 * ((w.oxygen - 15) / 6) ** 1.65
-    if (random(w) < risk) {
-      const t = w.tiles[Math.floor(random(w) * w.tiles.length)]
+  // Lightning looks for a place first where the air differs from region to region.
+  const local = w.zones?.some((z) => z.key === 'oxygen')
+  const spark = (air: number) => 0.04 * (Math.max(0, air - 15) / 6) ** 1.65
+  if ((w.oxygen > 15 || local) && !w.raining) {
+    const place = () => w.tiles[Math.floor(random(w) * w.tiles.length)]
+    const target = local ? place() : undefined
+    if (random(w) < spark(target ? airAt(w, target) : w.oxygen)) {
+      const t = target ?? place()
       if (
         t.trees &&
         !localRainfall(w, t.x, t.z) &&
@@ -268,7 +272,7 @@ function climate(w: World) {
 
 /** Burn contiguous patches within a short radius. Water and wet vegetation break the chain. */
 function ignite(w: World, center: Tile) {
-  const threshold = clamp(0.28 + (w.oxygen - 21) * 0.009, 0.12, 0.85)
+  const threshold = clamp(0.28 + (airAt(w, center) - 21) * 0.009, 0.12, 0.85)
   const queue = [center]
   let lost = 0
   for (const t of queue) {

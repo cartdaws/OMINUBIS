@@ -2,6 +2,7 @@ import type { Context, Power } from './edict'
 import { ready } from './eras'
 import { distance, rift } from './doctrine'
 import { exchangeFee, intelligible } from './society'
+import { begin, council, learn, might, reachable } from './war'
 import { clamp, hash, log, worldDistance, YEAR, type World, type Village, type Person } from './model'
 
 // Each treaty is held by the lower village id, never mirrored. The ten-day
@@ -11,6 +12,11 @@ type Treaty = {
   trust: number
   elapsed: number
   fatigue: number
+  /** What each side holds against the other, lower id first. */
+  grudges?: [number, number]
+  /** Who has had the better of the fighting. Positive favors the lower id. */
+  tide?: number
+  cause?: string
 }
 export type Politics = {
   treaties: Record<number, Treaty>
@@ -24,13 +30,31 @@ export type Politics = {
   militia?: boolean
   pacifist?: boolean
   assembly?: boolean
+  /** How the last wars changed residents' lives, and how they felt when this one began. */
+  lesson?: number
+  before?: number
+  fallen?: number
 }
 /** Shared with factions and borders, which act on the same treaties and dissent. */
 export const civics = (v: Village) => state(v)
 export const relation = (v: Village, u: Village) => treaty(v, u)?.status ?? 'Neutral'
+/** Which side came out ahead in the latest war. */
+export const tide = (v: Village, u: Village) => (treaty(v, u)?.tide ?? 0) * (v.id < u.id ? 1 : -1)
+export const grudge = (v: Village, u: Village) => treaty(v, u)?.grudges?.[v.id < u.id ? 0 : 1] ?? 0
+/** One town remembers a wrong done by another. */
+export function resent(v: Village, u: Village, amount: number) {
+  const g = (contact(v, u).grudges ??= [0, 0])
+  const i = v.id < u.id ? 0 : 1
+  g[i] = clamp(g[i] + amount, 0, 100)
+}
 export function strain(v: Village, u: Village, amount: number) {
   const t = contact(v, u)
   if (t.status === 'Neutral') t.trust = clamp(t.trust - amount, -100, 100)
+}
+/** A town counts its dead. */
+export function mourn(v: Village, lost: number) {
+  const s = state(v)
+  s.fallen = (s.fallen ?? 0) + lost
 }
 export function unsettle(v: Village, amount: number) {
   const s = state(v)
@@ -169,6 +193,22 @@ function govern(w: World, v: Village, adults: Person[]) {
     election(w, v, adults, !!s.limits)
 }
 
+const locals = (w: World, v: Village) => w.people.filter((p) => p.village === v.id && open(p))
+/** The stronger side carries off stores. Everyone remembers how the war went. */
+function settle(w: World, v: Village, u: Village, t: Treaty) {
+  const lead = (t.tide ?? 0) * (v.id < u.id ? 1 : -1)
+  const [winner, loser] = lead >= 0 ? [v, u] : [u, v]
+  const share = Math.min(0.35, 0.05 + Math.abs(lead) / 12)
+  for (const k of ['food', 'wealth', 'wood', 'stone'] as const) {
+    const spoils = loser[k] * share
+    loser[k] -= spoils
+    winner[k] += spoils
+  }
+  resent(loser, winner, 20 + 60 * share)
+  learn(v, locals(w, v))
+  learn(u, locals(w, u))
+}
+
 function agreement(
   w: World,
   v: Village,
@@ -177,7 +217,14 @@ function agreement(
   trust: number,
   reason: string
 ) {
-  Object.assign(contact(v, u), { status, trust, elapsed: 0, fatigue: 0 })
+  const t = contact(v, u)
+  if (t.status === 'War' && status !== 'War') settle(w, v, u, t)
+  Object.assign(t, { status, trust, elapsed: 0, fatigue: 0 })
+  if (status === 'War') {
+    t.tide = 0
+    begin(w, v, u, locals(w, v))
+    begin(w, u, v, locals(w, u))
+  } else delete t.cause
   log(w, 'society', v.name + ' and ' + u.name + ' ' + reason + '.', v)
 }
 
@@ -185,15 +232,9 @@ function diplomacy(w: World, v: Village, u: Village, a: Person[], b: Person[]) {
   const t = contact(v, u)
   t.elapsed += 10
   if (t.status === 'War') {
-    const strength = (town: Village, troops: Person[]) =>
-      Math.sqrt(troops.length) *
-      (town.politics?.militia ? 1.4 : 1) *
-      (town.tech.includes('Metallurgy') ? 1.25 : 1) *
-      (w.buildings.some((b) => b.village === town.id && b.kind === 'Tower' && b.progress === 1)
-        ? 1.3
-        : 1)
-    const x = strength(v, a),
-      y = strength(u, b)
+    const x = might(w, v, a),
+      y = might(w, u, b)
+    t.tide = (t.tide ?? 0) + ((x - y) / (x + y)) * (v.id < u.id ? 1 : -1)
     // Larger forces protect their economy but every belligerent pays upkeep.
     const cost = (town: Village, n: number, loss: number) => {
       town.wealth = Math.max(0, town.wealth - n * (0.04 + 0.18 * loss))
@@ -202,6 +243,19 @@ function diplomacy(w: World, v: Village, u: Village, a: Person[], b: Person[]) {
     }
     cost(v, a.length, y / (x + y))
     cost(u, b.length, x / (x + y))
+    // After a season people ask whether it is still worth it. Either side can sue for peace.
+    if (t.elapsed >= 30)
+      for (const [town, foe, troops, foes] of [
+        [v, u, a, b],
+        [u, v, b, a],
+      ] as const) {
+        const will = council(w, town, foe, troops, foes, grudge(town, foe), true)
+        if (will.support < 0.2 && fate(w, town, foe, 'peace') < 0.35) {
+          t.tide = (t.tide ?? 0) + (town.id < foe.id ? -1 : 1)
+          agreement(w, town, foe, 'Truce', -20, 'made peace after too few would keep fighting')
+          return
+        }
+      }
     if (t.fatigue >= 100)
       agreement(w, v, u, 'Truce', -20, 'negotiated peace as the war exhausted their reserves')
     return
@@ -220,17 +274,20 @@ function diplomacy(w: World, v: Village, u: Village, a: Person[], b: Person[]) {
     !tolerant &&
     v.religion !== u.religion &&
     (v.government === 'Temple rule' || u.government === 'Temple rule')
-  const shared = v.tech.filter((k) => u.tech.includes(k)).length
-  const roll = hash(w.config.seed + '/' + v.id + '/' + u.id + '/' + w.day) / 4294967296
+  const roll = fate(w, v, u, 'mood')
+  // Goods and travelers build trust. Without them towns grow indifferent.
+  const route = w.routes?.find((r) => r.a === Math.min(v.id, u.id) && r.b === Math.max(v.id, u.id))
+  const warmth = (route ? 1.4 : 0.1) + 0.6 * (intelligible(v, u) - 0.5) - 0.012 * t.trust
+  const wrongs = grudge(v, u) + grudge(u, v)
+  if (t.grudges) t.grudges = t.grudges.map((g) => (g < 1 ? 0 : g * 0.985)) as [number, number]
   const stress = pressure(v) + pressure(u) + (religiousFriction ? 2.5 * rift(w, v, u) : 0)
-  t.trust = clamp(
-    t.trust + 0.6 + shared * 0.18 + 0.5 * (intelligible(v, u) - 1) + (roll - 0.5) * 3 - stress,
-    -100,
-    100
-  )
+  t.trust = clamp(t.trust + warmth + (roll - 0.5) * 3 - stress - 0.02 * wrongs, -100, 100)
   if (t.status === 'Alliance') {
-    if (t.trust < 5) agreement(w, v, u, 'Neutral', -10, 'broke their alliance as tensions rose')
-    else if (t.elapsed % YEAR === 0) {
+    if (t.trust < 5) {
+      resent(v, u, 12)
+      resent(u, v, 12)
+      agreement(w, v, u, 'Neutral', -10, 'broke their alliance as tensions rose')
+    } else if (t.elapsed % YEAR === 0) {
       const rich = v.wealth > u.wealth ? v : u,
         poor = rich === v ? u : v
       if (poor.stability < 50 && rich.stability > 60 && rich.wealth > poor.wealth * 2) {
@@ -241,18 +298,34 @@ function diplomacy(w: World, v: Village, u: Village, a: Person[], b: Person[]) {
         log(w, 'society', rich.name + ' sent relief to its struggling ally ' + poor.name + '.', poor)
       }
     }
-  } else if (t.trust >= 70)
+  } else if (t.trust >= 55)
     agreement(w, v, u, 'Alliance', 75, 'formed an alliance after years of cooperation')
-  else if (t.trust <= -65 && !v.politics?.pacifist && !u.politics?.pacifist && roll < 0.35)
-    agreement(
-      w,
-      v,
-      u,
-      'War',
-      -90,
-      religiousFriction ? 'went to war amid religious tensions' : 'went to war after mounting tensions'
-    )
+  else if (t.trust < -15 && !v.politics?.pacifist && !u.politics?.pacifist)
+    for (const [town, foe, troops, foes] of [
+      [v, u, a, b],
+      [u, v, b, a],
+    ] as const) {
+      if (troops.length < 5 || fate(w, town, foe, 'council') > 0.25) continue
+      if (!reachable(w, town, foe, troops)) continue
+      const will = council(w, town, foe, troops, foes, grudge(town, foe))
+      if (!will.willing) continue
+      // Those overruled lose faith in the town that overruled them.
+      unsettle(town, 25 * (1 - will.support))
+      t.cause = will.motive
+      agreement(
+        w,
+        town,
+        foe,
+        'War',
+        -90,
+        `went to war over ${will.motive}. In ${town.name}, ${will.yes} of ${will.adults} adults wanted it`
+      )
+      resent(foe, town, 30)
+      return
+    }
 }
+const fate = (w: World, v: Village, u: Village, what: string) =>
+  hash([w.config.seed, v.id, u.id, w.day, what].join('/')) / 4294967296
 
 export function politicsDay(w: World) {
   if (!w.config.planet || w.day % 10) return
@@ -572,7 +645,11 @@ export function reportPolitics(w: World, v: Village): string {
           : t.status === 'Truce'
             ? YEAR - t.elapsed + ' days'
             : 'trust ' + Math.round(t.trust)
-      return row(u.name, t.status + ' · ' + note)
+      const held = Math.round(grudge(v, u))
+      return (
+        row(u.name, t.status + (t.cause ? ' over ' + t.cause : '') + ' · ' + note) +
+        (held >= 5 ? row('Grudge against ' + u.name, held + '%') : '')
+      )
     })
     .join('')
   return (
@@ -587,6 +664,12 @@ export function reportPolitics(w: World, v: Village): string {
       : '') +
     (s?.ballots ? row('Winning votes', s.ballots) : '') +
     (heir ? row('Heir', heir.name) : '') +
+    (s?.lesson
+      ? row(
+          'What war taught them',
+          s.lesson < -0.02 ? 'Not again' : s.lesson > 0.02 ? 'It paid' : 'Little'
+        )
+      : '') +
     (laws.length ? '<p>' + laws.join(' · ') + '</p>' : '') +
     (relations ? '<h3>Diplomacy</h3>' + relations : '')
   )

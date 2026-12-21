@@ -71,8 +71,9 @@ Add a region, town or species, and a duration, to a command:
 
 - **Stop rainfall in the tropics for 2 years**
 - **Set temperature in the northern hemisphere to 5°C**
+- **Set oxygen in the tropics to 12% for 1 year**
 - **Tax the rich in Eldenwood for 3 years**
-- **Heal every Avian** (after creating a species of that name)
+- **Heal every Avian** or **Spawn 10 Avians** (after creating a species of that name)
 - **Let humanity fly for 10 years**
 
 Decrees in force appear under **Faith** and can be lifted early. When one ends it undoes only what it changed, and leaves alone anything people have since changed themselves.

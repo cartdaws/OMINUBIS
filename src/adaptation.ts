@@ -82,7 +82,8 @@ export function setting(w: World, v: Village, people: Person[]): Setting {
       people.reduce((sum, p) => sum + (p.coins ?? 0), 0) /
       (people.filter((p) => p.age >= 18 * YEAR).length || 1),
     // Standing watch costs sleep.
-    toil: workday(v) * (keeps(v, 'watch') ? 1.08 : 1),
+    // So does turning and guarding stored grain.
+    toil: workday(v) * (keeps(v, 'watch') ? 1.08 : 1) * (keeps(v, 'granary') ? 1.05 : 1),
     living: v.market?.freeMeals ? 0 : 0.05 * v.price * 30,
     crowd:
       (people.length / (keeps(v, 'apart') ? 240 : 90)) *

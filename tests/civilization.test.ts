@@ -315,9 +315,9 @@ test('abandoned towns decay into ruins, can be rebuilt and finally vanish', () =
   assert.equal(mine().length, 0)
 })
 
-test('identical scarcity ends differently under cooperation and hostility', () => {
+test('scarcity hurts a town at war more than one with an ally, and people work their way out', () => {
   // One town on the edge of starvation is a coin toss. Relations must matter across several worlds.
-  const total = { imported: 0, living: 0, health: 0 }
+  const total = { imported: 0, health: 0 }
   for (const seed of ['fam-1', 'fam-2', 'fam-4', 'fam-6']) {
     const root = createWorld({ ...config, seed })
     advance(root, 6 * YEAR)
@@ -339,21 +339,23 @@ test('identical scarcity ends differently under cooperation and hostility', () =
         u.food = Math.max(u.food, 40 * residents(w, u).length)
         v.wealth = Math.max(v.wealth, 50)
         advance(w, 10)
+        // Later on the hungry town clears fields, sends families away or sues for peace.
+        if (i >= 6) continue
         imported += Math.max(0, v.flow!.trade)
-        health += residents(w, v).reduce((sum, p) => sum + p.health - p.hunger, 0)
+        const people = residents(w, v)
+        health += people.reduce((sum, p) => sum + p.health - p.hunger, 0) / people.length
       }
-      return {
-        imported,
-        living: residents(w, v).length,
-        health: health / 36,
-      }
+      const people = residents(w, v)
+      assert.ok(people.length >= 15, `${seed} ${order} ${people.length}`)
+      assert.ok(people.reduce((sum, p) => sum + p.hunger, 0) / people.length < 40)
+      return { imported, health: health / 6 }
     }
     const allied = outcome('Form an alliance'),
       hostile = outcome('Declare war')
     assert.ok(allied.imported > hostile.imported, seed)
-    for (const k of ['imported', 'living', 'health'] as const) total[k] += allied[k] - hostile[k]
+    for (const k of ['imported', 'health'] as const) total[k] += allied[k] - hostile[k]
   }
-  assert.ok(total.living > 20 && total.health > 1000, JSON.stringify(total))
+  assert.ok(total.imported > 100 && total.health > 10, JSON.stringify(total))
 })
 
 test('the full civilization replays exactly from a saved copy', () => {

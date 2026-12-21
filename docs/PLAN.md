@@ -23,6 +23,7 @@ The day counter begins at zero. The UI labels that state Year 1, Day 1. Four 30-
 | src/eras.ts | Inventions with prerequisites, inquiry from people with free time, research priorities, building styles and engine output. |
 | src/society.ts | Language, art, households, firms, coinage and their powers. Coins only move between purses, firms and treasuries here. |
 | src/territory.ts | Claims, contested land, war wounds and border changes, contact routes, renovation, abandonment and ruins. |
+| src/war.ts | council() asks each adult whether to fight and returns support, motive and the decision. begin() and learn() record what a war did to the lives of those who fought it. wounds() picks casualties. politics.ts and territory.ts call these. |
 | src/politics.ts, markets.ts, culture.ts, migration.ts | Government and treaties, laws and wages, schools and belief, household travel. Each exports its simulation step, its powers and an HTML report. |
 | src/decree.ts | Regions, audiences and time limits. zone() changes climate in an area. schedule() records exactly what a timed act changed, so lapse() restores only values nobody has altered since. |
 | src/doctrine.ts | Eight convictions, how a listener interprets words, teachings, faiths, leaders, rites, offerings and schisms. Contains no rule linking a condition to a belief beyond what a person hopes to hear. |
@@ -53,7 +54,7 @@ Seeded island worlds, empty or established starts, survival, family formation, a
 - Planets use wrapped longitudes and a bounded north–south grid. Distant towns remain live between visits. Gameplay state is independent of visibility. Remote weather regions update on staggered schedules. Local terrain and props stream around the camera.
 - Species design, physical adaptations, heritable gene means, skill learning, directed social contacts, family decisions, grief, care and personal memories are integrated. The family browser and tracking list work across saves, branches and worker time skips.
 - The current scaling strategy uses regional updates, spatial bins, bounded sampling and individual records up to 2,000 living people. Household aggregation needs identity and replay tests before any cap increase.
-- Further Life work includes sensory traits, anatomy, introducing additional founder groups into existing species, household movement, wider kinship rules and richer social conduct. Existing islands preserve legacy personal behavior.
+- Further Life work includes sensory traits, anatomy, household movement, wider kinship rules and richer social conduct. Existing islands preserve legacy personal behavior.
 
 ### 3. Civilization · delivered in 0.3
 
@@ -69,8 +70,8 @@ OMINUBIS exists to run experiments on hypothetical civilizations. This milestone
 
 Known gaps to consider before or during later milestones:
 
-- Institutions still converge. Version 0.4 added nine practices with costs that depend on circumstances, yet shorter days, common savings and schools remain the usual result. Differences between premises are clearer in settlement, work and population than in law.
-- Wars rarely start without divine help, because stores are usually ample.
+- Institutions still converge. Version 0.4 added nine practices with costs that depend on circumstances, yet shorter days, common savings and schools remain the usual result. In the placebo check only shorter days, and probably progressive taxes, were kept clearly more often than an institution that does nothing (4 in 23). Differences between premises are clearer in settlement, war, work and population than in law.
+- Wars start without divine help since 0.4.2, but not under every premise. None began in four baseline worlds over 60 years.
 
 ### 4. Divinity · delivered in 0.4
 
@@ -84,10 +85,12 @@ Left out or still limited:
 
 - The optional language interpreter needs a server, and OMINUBIS runs entirely in the browser. The local parser remains the only interpreter.
 - Words are read by matching a vocabulary to eight convictions. Irony, metaphor and languages other than English are not understood.
-- Oxygen cannot be regional. Bridges cross water but do not span valleys.
+- Bridges cross water but do not span valleys.
 - Faiths have no buildings, clergy or budgets of their own beyond a leader and offerings.
 
 Version 0.4.1 added everyday wording for commands, suggestions while typing, and nine powers for founding towns, disasters, births and deaths. The word lists live in `src/wording.ts` as data. `src/phrasing.ts` only proposes exact commands, which are then compiled, checked and previewed like typed ones.
+
+Version 0.4.2 closed gaps left in earlier milestones. Adults now weigh whether to go to war, and towns remember what the last war cost. Towns prepare for hunger after living through it. Rations are uneven in a shortage, and groups leave towns that keep going hungry. Oxygen can differ by region, and founders can be added to a species that already exists.
 
 ### 5. Eternity
 

@@ -30,7 +30,7 @@ import {
 import { marine, natural, seabed, shelf } from './biology'
 import { beliefs, embodiment } from './divinityUI'
 import { embodied } from './presence'
-import { decrees } from './decree'
+import { airAt, decrees } from './decree'
 import { localTemperature } from './sim'
 import { progression } from './divine'
 import type { SaveInfo } from './storage'
@@ -121,6 +121,11 @@ export function news() {
       'Dry out the tropics',
       'Decrees can cover one region and end on their own.',
     ],
+    [
+      'Set oxygen in the tropics to 12% for 1 year',
+      'Thin the air over the tropics',
+      'Only the people and forests there will feel it.',
+    ],
     ['Let humanity fly', 'Give everyone wings', 'See how towns and trade change over the years.'],
     [
       'Let humanity live from the sea',
@@ -131,7 +136,7 @@ export function news() {
   ]
   return (
     title('New things to try', 'Sparkles') +
-    '<p>Type what you want in your own words. “Place a town”, “make it snow” and “skip 10 years” all work, and spelling slips are fine. You always see a preview first.</p>' +
+    '<p>Type what you want in your own words. “Place a town”, “make it snow” and “skip 10 years” all work, and spelling slips are fine. You always see a preview first.</p><p>Towns now decide for themselves whether to go to war, and remember what it cost them. Open a town to see why.</p>' +
     tries
       .map(
         ([say, name, about]) =>
@@ -398,6 +403,7 @@ export function inspect(w: World, s: Selection, following: boolean, tab: TownTab
     row('Elevation', t.h + ' steps') +
     (t.h > 0
       ? row('Temperature', num(localTemperature(w, t.h, t.z, t.x)) + '°C') +
+        row('Oxygen', num(airAt(w, t)) + '%') +
         row('Soil moisture', pct(t.moisture)) +
         row('Fertility', pct(t.fertility)) +
         row('Forage', num(t.food)) +

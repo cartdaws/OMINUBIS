@@ -51,6 +51,7 @@ export const customs = {
   watch: 'keep a night watch',
   baths: 'keep public baths',
   noon: 'rest in the noon sun',
+  granary: 'store grain for lean seasons',
 } as const
 export type Custom = keyof typeof customs
 export const keeps = (v: Village, k: Custom) => !!v.society?.customs?.includes(k)
@@ -83,6 +84,8 @@ export type Society = {
   returns?: Record<string, number>
   /** Length of the working day relative to custom. */
   toil?: number
+  /** Fewest days of food in store over the past year or so. Memory fades as better times last. */
+  lean?: number
   customs?: Custom[]
   focus?: Field
   decreed?: boolean

@@ -132,6 +132,24 @@ export function createSpecies(w: World, s: Species, count: number, point: Point)
   const archive = (w.species ??= [])
   const species = { ...s, name: normalize(s.name), genes: { ...s.genes }, id: archive.length + 1 }
   archive.push(species)
+  const first = founders(w, species, count, site)
+  log(
+    w,
+    'divine',
+    species.name + ' entered the world with ' + count + (count === 1 ? ' founder.' : ' founders.'),
+    site,
+    first.id
+  )
+}
+
+/** Unrelated founders whose genes vary around the species' design. */
+export function founders(
+  w: World,
+  species: NonNullable<World['species']>[number],
+  count: number,
+  site: Point
+): Person {
+  const born = species.id === 0 || w.people.some((p) => p.species === species.id)
   const start = w.people.length
   spawn(w, count, site, species.id)
   const year = 1 + Math.floor(w.day / YEAR)
@@ -145,13 +163,9 @@ export function createSpecies(w: World, s: Species, count: number, point: Point)
     }
     p.genes.lifespan = Math.round(p.genes.lifespan)
     if (!species.sleep) p.energy = 100
-    p.memories = ['Year ' + year + ' · I belong to the first generation of ' + species.name + '.']
+    p.memories = [
+      `Year ${year} · ${born ? 'I came to join others of the ' : 'I belong to the first generation of '}${species.name}${born ? ' line' : ''}.`,
+    ]
   }
-  log(
-    w,
-    'divine',
-    species.name + ' entered the world with ' + count + (count === 1 ? ' founder.' : ' founders.'),
-    site,
-    w.people[start].id
-  )
+  return w.people[start]
 }

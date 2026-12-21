@@ -510,9 +510,12 @@ function develop(
   if (w.day % 4 || !workers) return
   const needs: Kind[] = []
   const capacity = housing(v, buildings)
-  // Nobody clears new fields while the stores are full.
-  const targetFarms =
-    w.config.planet && reserves(v.food, eaters) > 24
+  // Nobody clears new fields while the stores are full, unless people remember
+  // going hungry. A field nobody can work feeds no one.
+  const hungry = w.config.planet && (v.society?.lean ?? 30) < 6
+  const targetFarms = hungry
+    ? Math.min(Math.ceil(eaters / 4.5), Math.max(1, Math.floor(workers / 2)))
+    : w.config.planet && reserves(v.food, eaters) > 24
       ? 0
       : Math.ceil(eaters / (v.food < 4 * eaters ? 6 : 8))
   if (!count.House) needs.push('House')
@@ -536,7 +539,8 @@ function develop(
     ++w.structuresVersion
     return
   }
-  if (place(w, v, need, v, 16, false)) {
+  // Once the land nearby is taken, people walk farther to build.
+  if (place(w, v, need, v, 16, false) || (w.config.planet && place(w, v, need, v, 28, false))) {
     v.wood -= costs[need][0]
     v.stone -= costs[need][1]
   }
@@ -603,7 +607,11 @@ function economy(w: World, v: Village, people: Person[]) {
     v.food += gift
     if (v.flow) v.flow.gathered += gift
   }
-  const stored = n * (24 + (count.Market ? 12 : 0))
+  // Barns are built for appetites, not for heads.
+  const stored =
+    (w.config.planet ? Math.max(eaters, n) : n) *
+    (24 + (count.Market ? 12 : 0)) *
+    (keeps(v, 'granary') ? 2 : 1)
   v.food += harvest
   const spoiled = v.food * 0.006 + Math.max(0, v.food - stored) * 0.08
   v.food -= spoiled
@@ -620,6 +628,11 @@ function economy(w: World, v: Village, people: Person[]) {
       (0.04 + 0.025 * count.Workshop + 0.015 * clamp(artisans / 2)) *
       outputRate(v) *
       clamp(reserves(v.food, eaters) / 12)
+  if (v.society && w.config.planet) {
+    const days = Math.min(60, reserves(v.food, eaters))
+    const past = v.society.lean ?? days
+    v.society.lean = days < past ? days : past + (days - past) / (1.5 * YEAR)
+  }
   const homes = housing(v, buildings)
   const content =
     68 +

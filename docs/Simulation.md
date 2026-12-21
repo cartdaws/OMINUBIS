@@ -25,21 +25,21 @@ These are gameplay approximations. Coefficients and thresholds are tuned for sho
 
 ## Performance
 
-Run `npm run bench` for generation and simulation measurements. The table records one run under Node 26.13.1 on an AMD Ryzen 3 5300G desktop. Timings include garbage collection and may reflect concurrent work on this host. Other hardware and seeds will vary. The script first warms up with a default year. Each row then starts fresh with seed Elysium, wild starts for 0 and 2, village starts otherwise. State size is the byte length of a V8 serialization at the end of the run. Total browser memory also includes live objects, rendering, copies and caches.
+Run `npm run bench` for generation and simulation measurements. The table records one run of version 0.4.2 under Node 26.13.1 on an AMD Ryzen 3 5300G desktop. Timings include garbage collection and may reflect concurrent work on this host. Other hardware and seeds will vary. The script first warms up with a default year. Each row then starts fresh with seed Elysium, wild starts for 0 and 2, village starts otherwise. State size is the byte length of a V8 serialization at the end of the run. Total browser memory also includes live objects, rendering, copies and caches.
 
 | Planet grid | Start | Years | Generate ms | Advance ms | ms/day | End | Births | Deaths | Buildings | Final KiB |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-|384×192|0|1|106.4|55|0.455|0|0|0|0|7571|
-|384×192|2|1|84.7|68|0.57|3|1|0|2|7576|
-|384×192|144|1|89.3|240|1.996|148|4|0|72|7835|
-|384×192|500|1|165.2|939|7.826|506|6|0|221|8491|
-|384×192|1000|1|279.3|1415|11.791|1009|9|0|347|9308|
-|384×192|2000|1|399.7|2310|19.254|2000|0|0|438|10802|
-|512×256|2000|1|514.4|2339|19.495|1857|0|143|468|16545|
-|384×192|2|100|70.6|5204|0.434|0|4|6|5|7638|
-|384×192|144|100|73.7|78246|6.52|1705|1838|277|273|10824|
+|384×192|0|1|75.5|28|0.232|0|0|0|0|7571|
+|384×192|2|1|62.7|41|0.342|3|1|0|2|7576|
+|384×192|144|1|82.4|189|1.579|148|4|0|74|7836|
+|384×192|500|1|141|607|5.062|507|7|0|229|8495|
+|384×192|1000|1|224.3|1125|9.371|1010|10|0|379|9319|
+|384×192|2000|1|299.3|1836|15.303|2000|0|0|485|10827|
+|512×256|2000|1|409.5|1778|14.815|2000|0|0|518|16772|
+|384×192|2|100|65.5|3750|0.312|0|4|6|5|7638|
+|384×192|144|100|69.1|76794|6.4|1958|2132|318|285|11231|
 
-Two other simulations ran on other cores at the same time. In a separate comparison over 15 years of three worlds with 150 to 260 residents, version 0.4 took 25–31% longer per resident per day than 0.3. Differences among short runs are noisy. The two founders established a settlement during year one. Their descendants lacked unrelated partners and that population eventually died out. Introducing newcomers can help. On the largest grid, one crowded settlement ran out of provisions. See [the branch experiment](QA.md#the-mirren-famine).
+Nothing else heavy ran at the same time, so these timings are lower than earlier tables that shared the processor. In a separate comparison over 15 years of three worlds with 150 to 260 residents, version 0.4 took 25–31% longer per resident per day than 0.3. Differences among short runs are noisy. The two founders established a settlement during year one. Their descendants lacked unrelated partners and that population eventually died out. Introducing newcomers can help. One crowded settlement on the largest grid used to run out of provisions. See [what changed](QA.md#the-mirren-famine).
 
 The current limit is 2,000 living people. Live simulation updates each resident daily. The initial performance budgets for normal speed are 8 ms per day on desktop and 15 ms on mobile. The stress cases exceed those budgets on the test host. Longer skips run on a worker with cancellation. Family and afterlife archives can accumulate beyond the living population cap. The next scaling steps are household and cohort updates with identity-preserving transitions, worker forecasts and direct testing on physical devices.
 
@@ -47,29 +47,37 @@ The current limit is 2,000 living people. Live simulation updates each resident 
 
 `npm run lab` starts identical worlds under different premises and reports averages. These come from 60 years, four seeds each, on the 256×128 grid.
 
-| Premise | People | Towns | Food work | Farms | Buildings | Routes | Over water |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| Baseline | 519 | 5.0 | 5% | 36 | 95 | 1.8 | 0 |
-| No hunger | 543 | 4.0 | 0% | 0 | 70 | 0 | 0 |
-| Unlimited food | 577 | 4.3 | 0% | 0 | 71 | 0 | 0 |
-| Double appetite | 462 | 6.5 | 15% | 58 | 118 | 2.3 | 0 |
-| Flight | 554 | 4.0 | 6% | 35 | 93 | 0.8 | 7 |
-| Amphibious | 631 | 4.8 | 5% | 47 | 121 | 2.3 | 44 |
-| Little need for company | 504 | 8.3 | 5% | 42 | 122 | 2.8 | 0 |
-| Strong need for company | 521 | 6.3 | 5% | 34 | 92 | 0.8 | 0 |
-| Fed by sunlight | 541 | 4.3 | 1% | 9 | 75 | 0 | 0 |
-| Dependent on water | 325 | 3.3 | 7% | 23 | 69 | 0.3 | 0 |
-| Sleepless | 493 | 4.3 | 5% | 33 | 90 | 0 | 0 |
+| Premise | People | Towns | Food work | Farms | Buildings | Routes | Wars | Killed in war | Over water |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Baseline | 574 | 4.0 | 6% | 41 | 104 | 1.0 | 0 | 0 | 0 |
+| No hunger | 611 | 4.0 | 0% | 0 | 74 | 0 | 0 | 0 | 0 |
+| Unlimited food | 658 | 4.0 | 0% | 0 | 77 | 0 | 0 | 0 | 0 |
+| Double appetite | 431 | 8.0 | 8% | 73 | 151 | 1.0 | 4.3 | 10 | 0 |
+| Flight | 603 | 4.0 | 4% | 46 | 113 | 1.3 | 0.5 | 1.3 | 20 |
+| Amphibious | 629 | 4.0 | 6% | 49 | 122 | 1.3 | 0.3 | 0.3 | 58 |
+| Little need for company | 561 | 9.0 | 4% | 52 | 146 | 3.0 | 1.8 | 3.3 | 0 |
+| Strong need for company | 503 | 5.8 | 6% | 40 | 104 | 0.8 | 10.3 | 13.8 | 0 |
+| Fed by sunlight | 612 | 4.0 | 1% | 8 | 80 | 0 | 0.5 | 2.0 | 0 |
+| Dependent on water | 324 | 3.0 | 6% | 27 | 75 | 0.3 | 0 | 0 | 0 |
+| Sleepless | 571 | 4.0 | 6% | 41 | 103 | 0.3 | 0 | 0 | 0 |
 
-Food work is the share of sampled adult days spent farming or gathering in the last quarter of the run. In this model hunger and solitude spread people out. Without hunger they mostly stayed in the founding towns and opened no routes. With doubled appetites, or little need for company, they founded more. Amphibious people settled the seabed and grew the most. People who need water nearby grew the least. Sleepless towns had no reason to shorten the working day, and none did, while 78% of baseline towns had.
+Wars counts every declaration in 60 years. Food work is the share of sampled adult days spent farming or gathering in the last quarter of the run. Most premises stayed at the four founding towns. With doubled appetites, or little need for company, people founded twice as many or more. Without hunger they opened no routes. Amphibious people settled the seabed. People who need water nearby grew the least.
 
-**Do towns learn, or just drift?** `npm run placebo -- 30` offers six 30-year worlds an institution that does nothing. Towns kept it once in 16 trials. They kept shorter days 24 times in 25 and progressive taxes 9 in 14, and longer days 0 in 12. Common savings were kept 7 times in 18, which is suggestive. Most others were kept too rarely, or tried too seldom, to tell apart from chance.
+**War.** Premises that ended with more towns had most of the wars. Nobody fought under five premises: baseline, no hunger, unlimited food, dependence on water and sleeplessness. Of 70 wars across all runs, 38 were over faith, 14 over old wrongs, 11 over wealth and 7 over food. Food was a cause only with doubled appetites or a strong need for company.
 
-**How far to trust this.** Four seeds show direction, not precise size. The mix of institutions differed about as much between two seeds of one premise as between premises. Only the sleepless worlds stood further from the baseline than from each other by a clear margin. Differences therefore show up in settlement, work and population more reliably than in law. No war started on its own in these runs. Coefficients are invented, so results describe this model and not real humanity.
+**Do towns learn, or just drift?** `npm run placebo -- 30` offers six 30-year worlds an institution that does nothing. Towns kept it 4 times in 23, against once in 16 in version 0.4.0. These samples are too small to say whether the rate changed. They kept shorter days 26 times in 26 and progressive taxes 9 in 19, and longer days 0 in 8. Shorter days are clearly learned. Progressive taxes probably are. No other institution was kept often enough to tell apart from chance, so do not read meaning into a single town's other laws.
+
+**How far to trust this.** Four seeds show direction, not precise size. The mix of institutions differed little more between premises than between two seeds of one premise. The clearest gap is among the sleepless, who never lack rest: 6% of their towns had shorter days, against all baseline towns. Solitary people more often chose to live spread out. Differences show up in settlement, war, work and population more reliably than in law. Coefficients are invented, so results describe this model and not real humanity.
 
 ### How adaptation works
 
 Every ten days each adult's experience of food, health, rest, shelter, safety, belonging, means and purpose moves toward their present condition. Adults whose worst need is the same form a faction. In open governments the largest faction sets the agenda. Other rulers act on what they lack themselves. A town tries one change at a time for a year. Each adult compares their life with the day it began, with their worst need counting for half. A new institution must win by a clear margin, and a repeal is undone only after clear harm. Towns remember effects by need and discount what neighbors say by how well they understand the language.
+
+### War and hunger
+
+Every ten days each adult in a town within reach of another weighs a war: what they lack and the other town has, contested land, old wrongs and a rift of faith, against the danger, kin and friends on the other side, a peaceful creed and how the last war went. Councils need a majority. A sole ruler needs their own conviction and a quarter of adults. The strongest reason is recorded as the cause. Fighting wounds and kills individuals. When it ends, the losing side hands over 5–35% of its stores and remembers. Trust depends on trade, shared language and grievances, and drifts toward indifference when nothing sustains it.
+
+In a shortage, those who gather food, farm or have savings eat first, and parents feed their children. Towns under common ownership or free meals share equally, which can save everyone or starve everyone together. Hungry bodies slow down. A town remembers its leanest reserves and plants more after a bad season. Households leave towns that remember going hungry. The weights are invented.
 
 ### Belief and doctrine
 

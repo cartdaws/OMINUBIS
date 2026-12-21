@@ -84,7 +84,8 @@ function bury(w: World, lost: Map<Person, string>) {
   for (const [p, cause] of lost) death(w, p, cause, ids)
   w.people = w.people.filter((p) => p.health > 0)
 }
-function strike(w: World, people: Person[], cause: string, amount: (p: Person) => number) {
+/** Harm several people at once and settle every death. */
+export function strike(w: World, people: Person[], cause: string, amount: (p: Person) => number) {
   const lost = new Map<Person, string>()
   for (const p of people) {
     const fatal = hurt(w, p, amount(p), cause)

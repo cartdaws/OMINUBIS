@@ -24,6 +24,7 @@ import type { Context, Power } from './edict'
 import { embodied, incarnate, incarnation, speak } from './presence'
 import { locate, rephrase, resemble } from './phrasing'
 import { about, domainOf, lookup, validate } from './powers'
+import { founders } from './species'
 import { advance, localTemperature } from './sim'
 
 export const examples = [
@@ -76,7 +77,7 @@ type Limits = { days?: number; group?: Audience }
 type Op = Limits & Act
 type Act =
   | { kind: 'rain' | 'temperature' | 'oxygen'; value: number; days: number; area?: Area }
-  | { kind: 'spawn'; point: Point; count: number }
+  | { kind: 'spawn'; point: Point; count: number; species?: number }
   | { kind: 'forest' | 'mountain'; point: Point }
   | { kind: 'architect'; point: Point; building: Building['kind'] }
   | { kind: 'provision'; village: number; stock: Stock; count: number }
@@ -342,7 +343,7 @@ const everyoneWords =
   /\b(?:everyone|everybody|humanity|all(?: (?:humans|people|individuals|villagers|residents|inhabitants))?|every (?:human|individual|person|villager|resident|inhabitant))\b/
 
 /** Everything a command can say about where, for whom and for how long. */
-type Scope = { days: number; area?: Area }
+type Scope = { days: number; area?: Area; species?: number }
 const climatic = /\b(?:rain|rainfall|raining|precipitation|drought|storm|temperature|oxygen|o2)\b/i
 const spoken = /^(?:tell|teach|say|speak|whisper|message|proclaim|preach|declare|announce)\b/i
 const audible = ['bless', 'heal', 'smite', 'reveal', 'genetics', 'immortal', 'noSleep', 'speech']
@@ -401,6 +402,16 @@ function compile(w: World, input: string, target: Selection = {}): Plan {
   timed()
   if (raw !== whole && !scope.days) return reject('Choose a duration of 1 day to 1,000 years.')
   const kind = lookup(raw) ? undefined : readSpecies(w, raw)
+  // “Spawn 10 Avians” adds founders to a species that already exists.
+  const more =
+    kind &&
+    kind.rest.match(
+      /^(?:spawn|create|add|summon|bring|place|make) (?:(\d+|an?|more) )?(?:new |more )?everyone( here)?$/i
+    )
+  if (more && !scope.days) {
+    const n = !more[1] || /more/i.test(more[1]) ? 10 : /^an?$/i.test(more[1]) ? 1 : +more[1]
+    return interpret(w, `spawn ${n} people here`, target, { ...scope, species: kind.id })
+  }
   let group: Audience | undefined
   if (kind && !/^(?:create|design|make|engineer|spawn) (?:a )?(?:new )?species/i.test(raw)) {
     raw = kind.rest
@@ -825,12 +836,10 @@ function interpret(w: World, input: string, target: Selection, scope: Scope): Pl
     if (!Number.isFinite(value) || value < low || value > high)
       return reject(`Choose a value from ${low} to ${high}${unit}.`)
     if (area) {
-      if (key === 'oxygen')
-        return reject('Air mixes across the whole planet. Oxygen cannot differ by region.')
       return issue(
         { kind: key, value, days, area },
         label,
-        `${area.label[0].toUpperCase() + area.label.slice(1)} • ${key === 'rain' ? 'rainfall' : 'climate baseline'} ${value}${unit}${days ? ` for ${days} day${days === 1 ? '' : 's'}` : ' until lifted'}. The rest of the world keeps ${w[key]}${unit}.`
+        `${area.label[0].toUpperCase() + area.label.slice(1)} • ${{ rain: 'rainfall', temperature: 'climate baseline', oxygen: 'oxygen' }[key]} ${value}${unit}${days ? ` for ${days} day${days === 1 ? '' : 's'}` : ' until lifted'}. The rest of the world keeps ${w[key]}${unit}.`
       )
     }
     const active = w.rules.find((r) => r.key === key)
@@ -923,7 +932,8 @@ function interpret(w: World, input: string, target: Selection, scope: Scope): Pl
       return reject(
         `Spawn 1 or more people without exceeding the limit of 2,000. There are ${w.people.length} alive.`
       )
-    const site = landing(w, point, !!w.nature?.amphibious)
+    const kin = w.species?.find((k) => k.id === scope.species)
+    const site = landing(w, point, !!(w.nature?.amphibious || kin?.amphibious))
     if (!site) return reject('Create land before placing inhabitants.')
     const owner = settlement(w, site)
     const where =
@@ -937,8 +947,10 @@ function interpret(w: World, input: string, target: Selection, scope: Scope): Pl
       ? ` The landing tile is ${Math.round(localTemperature(w, ground.h, ground.z))}°C with ${Math.floor(ground.food)} forage rations.`
       : ''
     return issue(
-      { kind: 'spawn', point: site, count },
-      `Create ${count} human${count === 1 ? '' : 's'}`,
+      { kind: 'spawn', point: site, count, ...(kin ? { species: kin.id } : {}) },
+      kin
+        ? `Add ${count} ${kin.name} founder${count === 1 ? '' : 's'}`
+        : `Create ${count} human${count === 1 ? '' : 's'}`,
       `New residents will appear near ${where} and ${action}.${context}`
     )
   }
@@ -1254,7 +1266,7 @@ export function enact(w: World, plan: Plan): void {
     case 'rain':
     case 'temperature':
     case 'oxygen': {
-      if (op.area && op.kind !== 'oxygen') {
+      if (op.area) {
         zone(w, op.kind, op.value, op.area, op.days)
         break
       }
@@ -1279,7 +1291,14 @@ export function enact(w: World, plan: Plan): void {
       ++w.terrainVersion
       break
     case 'spawn':
-      spawn(w, op.count, op.point)
+      if (op.species)
+        founders(
+          w,
+          w.species!.find((s) => s.id === op.species)!,
+          op.count,
+          op.point
+        )
+      else spawn(w, op.count, op.point)
       break
     case 'architect': {
       const site = construct(w, op.building, op.point)

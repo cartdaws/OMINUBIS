@@ -132,8 +132,16 @@ export function trail(w: World, p: Person, goal: Point): Point[] | undefined {
   return path.reverse()
 }
 
-function choose(w: World, v: Village) {
-  if (v.frozen || closed(w, v) || leaving(w, v)) return
+/** The household readiest to leave. */
+const choose = (w: World, v: Village): Person[] | undefined => willing(w, v)[0]
+/** Households that set out together when hunger threatens everyone. */
+function band(w: World, v: Village, limit: number) {
+  const group: Person[] = []
+  for (const family of willing(w, v)) if (group.length + family.length <= limit) group.push(...family)
+  return group.length ? [...new Set(group)] : undefined
+}
+function willing(w: World, v: Village): Person[][] {
+  if (v.frozen || closed(w, v) || leaving(w, v)) return []
   const residents = home(w, v)
   const families: Person[][] = []
   const dependents = new Map<number, Person[]>()
@@ -159,7 +167,7 @@ function choose(w: World, v: Village) {
     (family[0].partner ? 50 : 0) +
     family.reduce((s, p) => s + Number(p.trait === 'Bold' || p.trait === 'Curious') * 6, 0) +
     family[0].health / 10
-  return families.sort((a, b) => score(b) - score(a))[0]
+  return families.sort((a, b) => score(b) - score(a))
 }
 
 function available(w: World, t: Tile, move: Movement) {
@@ -377,7 +385,10 @@ export function migrationDay(w: World) {
   }
   if (w.day < 60) return
   for (const v of w.villages) {
-    if ((w.day + v.id) % 30 || w.day - (w.migration?.last[v.id] ?? -YEAR) < YEAR) continue
+    if ((w.day + v.id) % 30) continue
+    // Those who went hungry last year do not wait for the next hungry season.
+    const scarred = (v.society?.lean ?? 30) < 3
+    if (w.day - (w.migration?.last[v.id] ?? -YEAR) < (scarred ? 60 : YEAR)) continue
     const residents = home(w, v),
       n = residents.length
     if (n < 8) continue
@@ -391,10 +402,12 @@ export function migrationDay(w: World) {
           ? 'unrest'
           : housing(w, v) < n * 0.8
             ? 'crowding'
-            : undefined
+            : scarred
+              ? 'fear of another hungry season'
+              : undefined
     const reason = crisis ?? (complaint && 'a lack of ' + complaint.toLowerCase())
     if (!reason || hash(w.config.seed + '@' + v.id + '/' + w.day) % 100 >= 60) continue
-    const family = choose(w, v)
+    const family = scarred ? band(w, v, Math.min(24, Math.max(4, n / 4))) : choose(w, v)
     if (!family || family.length > n / 2) continue
     const trip =
       destination(w, v, family, reason, undefined, crisis ? undefined : complaint) ??

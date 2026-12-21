@@ -1,3 +1,4 @@
+import { airAt } from './decree'
 import type { Context, Power } from './edict'
 import { clamp, tile, type Point, type Tile, type World } from './model'
 
@@ -248,9 +249,10 @@ export const earthPowers: Power[] = [
     aliases: ['Start a forest fire here', 'Burn the forest here'],
     level: 2,
     radius: 4,
-    condition: (w) => (w.oxygen <= 15 ? 'Fire needs more than 15% oxygen.' : undefined),
+    condition: (w, t) => (airAt(w, t) <= 15 ? 'Fire needs more than 15% oxygen.' : undefined),
     // The oxygen threshold follows the natural wildfire model in sim.ts.
-    spread: (t, _, w) => t.trees > 0 && t.moisture < clamp(0.28 + (w.oxygen - 21) * 0.009, 0.12, 0.85),
+    spread: (t, _, w) =>
+      t.trees > 0 && t.moisture < clamp(0.28 + (airAt(w, t) - 21) * 0.009, 0.12, 0.85),
     edit: () => ({ food: 0, trees: 0 }),
     unsuitable: 'Choose a dry tree to ignite.',
   }),

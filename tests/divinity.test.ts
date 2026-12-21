@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { linked, survey } from '../src/architect'
-import { decrees, latitude, members, readArea, readDuration, within } from '../src/decree'
+import { airAt, decrees, latitude, members, readArea, readDuration, within } from '../src/decree'
 import { enact, forecast, plan, worldly } from '../src/divine'
 import {
   alive,
@@ -95,7 +95,6 @@ test('regional climate changes only its region, then ends on time', () => {
   assert.deepEqual(saved(again), saved(w))
   assert.equal(decrees(w).length, 0)
   assert.ok(w.events.some((e) => e.text.startsWith('A decree ended')))
-  assert.match(refuse(w, 'Double oxygen in the tropics'), /Oxygen/)
 })
 
 test('timed powers restore exactly what they changed and respect later choices', () => {
@@ -541,4 +540,45 @@ test('every new command previews without side effects', () => {
     advance(real, days)
     assert.deepEqual(saved(real), saved(changed), text)
   }
+})
+
+test('air can differ by region, and only bodies and forests under it notice', () => {
+  const w = copy()
+  const [v, u] = w.villages
+  const far = u.id
+  const command = `Set oxygen within 20 tiles of ${v.name} to 5% for 40 days`
+  const p = plan(w, command)
+  assert.equal(p.error, undefined)
+  enact(w, p)
+  assert.equal(airAt(w, v), 5)
+  assert.equal(airAt(w, u), 21)
+  assert.equal(w.oxygen, 21)
+  const health = (id: number) => {
+    const people = w.people.filter((q) => q.village === id)
+    return people.reduce((sum, q) => sum + q.health, 0) / (people.length || 1)
+  }
+  advance(w, 8)
+  assert.ok(health(v.id) < health(far) - 20)
+  advance(w, 40)
+  assert.equal(airAt(w, v), 21)
+  assert.match(w.events.map((e) => e.text).join(), /decree ended/i)
+})
+
+test('founders can join a species that already exists, and only then', () => {
+  const w = copy()
+  assert.ok(plan(w, 'Spawn 6 Avians').error)
+  const kind = { ...structuredClone(human), name: 'Avian', color: '#88aaff' }
+  createSpecies(w, kind, 4, w.villages[0])
+  const p = plan(w, 'Spawn 6 Avians', { village: w.villages[0].id })
+  assert.equal(p.error, undefined)
+  assert.match(p.title, /6 Avian/)
+  enact(w, p)
+  const avians = w.people.filter((q) => q.species === 1)
+  assert.equal(avians.length, 10)
+  assert.equal(w.species!.length, 1)
+  assert.ok(avians.every((q) => !q.parents.length))
+  assert.ok(plan(w, 'Spawn 0 Avians').error && plan(w, 'Spawn 5000 Avians').error)
+  // The same wording for everyone else still means humans.
+  enact(w, plan(w, 'Spawn 3 people', { village: w.villages[0].id }))
+  assert.equal(w.people.filter((q) => q.species === 1).length, 10)
 })
