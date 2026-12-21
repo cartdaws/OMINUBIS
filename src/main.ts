@@ -178,7 +178,9 @@ function labels() {
   w.villages.forEach((v, i) => {
     const label = $('#pin' + i)
     const pos = scene.project(v, 1)
-    const y = pos.y - (orbit ? 17 : Math.min(166, innerHeight * 0.17) * scene.level)
+    const mix = scene.surfaceMix
+    const y = pos.y - (17 * (1 - mix) + Math.min(166, innerHeight * 0.17) * scene.level * mix)
+    label.style.setProperty('--pin-stem', String(1 - mix))
     label.hidden =
       hideLabels ||
       !pos.visible ||

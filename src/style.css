@@ -1279,3 +1279,7 @@ select {
     display: none;
   }
 }
+.orbital .pin::before,
+.orbital .pin::after {
+  opacity: var(--pin-stem, 1);
+}

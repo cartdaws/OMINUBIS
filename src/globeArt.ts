@@ -124,9 +124,21 @@ function baseColor(t: Tile, overlay: Overlay, snow: boolean) {
 }
 export const globeMaterial = () =>
   new T.ShaderMaterial({
-    uniforms: { time: { value: 0 }, sun: { value: new T.Vector3(-0.55, 0.55, 0.69).normalize() } },
+    transparent: true,
+    uniforms: {
+      unfold: { value: 0 },
+      originCell: { value: new T.Vector2() },
+      width: { value: 384 },
+      opacity: { value: 1 },
+      time: { value: 0 },
+      sun: { value: new T.Vector3(-0.55, 0.55, 0.69).normalize() },
+    },
     vertexShader: `
  attribute vec4 tint;
+ attribute vec3 grid;
+ uniform float unfold;
+ uniform float width;
+ uniform vec2 originCell;
  varying vec4 paint;
  varying vec3 radial;
  varying vec3 origin;
@@ -134,12 +146,24 @@ export const globeMaterial = () =>
    radial=mat3(modelViewMatrix)*position;
    paint=tint;
    origin=position;
-   gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+   vec3 local=radial;
+   if(unfold>0.){
+     // Offset each complete face by its owner's longitude. A tile straddling
+     // the far meridian must never stretch across the visible hemisphere.
+     float dx=grid.x-.5-originCell.x;
+     dx-=floor((grid.z-originCell.x)/width+.5)*width;
+     float dz=grid.y-.5-originCell.y;
+     local.xy=mix(radial.xy,vec2(dx,-dz)*(6.28318530718/width),unfold);
+     local.z=mix(radial.z,length(position),unfold);
+     radial=mix(radial,vec3(0.,0.,1.),unfold);
+   }
+   gl_Position=projectionMatrix*vec4(local+modelViewMatrix[3].xyz,1.);
  }`,
     fragmentShader: `
  varying vec4 paint;
  varying vec3 radial;
  varying vec3 origin;
+ uniform float opacity;
  uniform float time;
  uniform vec3 sun;
  float hash(vec3 p){
@@ -162,7 +186,7 @@ export const globeMaterial = () =>
    vec3 col=ink*light;
    col=mix(col,vec3(.06,.12,.31),.25*(1.-smoothstep(-.35,.27,day)));
    col=mix(col,vec3(.31,.73,1.),rim*.73);
-   gl_FragColor=vec4(col,1.);
+   gl_FragColor=vec4(col,opacity);
  }`,
   })
 
@@ -225,6 +249,7 @@ export function makeSurface(w: World, overlay: Overlay) {
   let count = heights.length
   for (let i = 0; i < heights.length; i++)
     if (heights[i] > 0) for (let d = 0; d < 4; d++) if (neighbor(i, d) < heights[i]) count++
+  const grid = new Uint16Array(count * 12)
   const positions = new Float32Array(count * 12),
     indices = new Uint32Array(count * 6)
   const owners = new Uint32Array(count),
@@ -232,6 +257,8 @@ export function makeSurface(w: World, overlay: Overlay) {
   let face = 0,
     offset = 0
   function vertex(i: number, r: number) {
+    grid[offset] = i % (n + 1)
+    grid[offset + 1] = Math.floor(i / (n + 1))
     positions[offset++] = dirs[i * 3] * r
     positions[offset++] = dirs[i * 3 + 1] * r
     positions[offset++] = dirs[i * 3 + 2] * r
@@ -239,6 +266,7 @@ export function makeSurface(w: World, overlay: Overlay) {
   function quad(index: number, shade: number) {
     const i = face * 4,
       j = face * 6
+    for (let k = 0; k < 4; k++) grid[(i + k) * 3 + 2] = index % n
     indices[j] = i
     indices[j + 1] = i + 2
     indices[j + 2] = i + 1
@@ -282,6 +310,7 @@ export function makeSurface(w: World, overlay: Overlay) {
       }
     }
   const geometry = new T.BufferGeometry()
+  geometry.setAttribute('grid', new T.BufferAttribute(grid, 3))
   geometry.setAttribute('position', new T.BufferAttribute(positions, 3))
   geometry.setAttribute('tint', new T.BufferAttribute(new Uint8Array(count * 16), 4, true))
   geometry.setIndex(new T.BufferAttribute(indices, 1))

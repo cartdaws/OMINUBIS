@@ -1,12 +1,11 @@
 import * as T from 'three'
-import { clamp, wrap, tile, type Point, type World, type Selection } from './model'
-import { normal, makeSurface, recolor, globeMaterial, starField, clouds, relief } from './globeArt'
+import { clamp, type World, type Point, type Selection } from './model'
+import { makeSurface, recolor, globeMaterial, starField, clouds } from './globeArt'
 import type { Overlay } from './terrain'
 
+import { Flight, ramp, type Pixel } from './flight'
+
 const tau = Math.PI * 2
-const latitude = (p: Point, n: number) => Math.PI / 2 - (tau * (p.z + 0.5)) / n
-const longitude = (p: Point, n: number) => tau * ((p.x + 0.5) / n - 0.5)
-const arc = (x: number) => wrap(x + Math.PI, tau) - Math.PI
 
 export class Orbit {
   private stage = new T.Scene()
@@ -31,204 +30,137 @@ export class Orbit {
     })
   )
   private world?: World
-  private targetLon = 0
-  private targetLat = 0
-  private lon = 0
-  private lat = 0
-  private aim = 1
-  private radius = 1
+  readonly path = new Flight()
+  private sky?: T.Texture
   private last = ''
-  private zoomToGround?: { p: Point; level: number }
-  private pointers = new Map<number, Point>()
-  private start?: Point
-  private moved = false
-  private initialWidth = 0
   private lastRender = ''
-  zoom = 1
-  active = false
+  private pointers = new Map<number, Pixel>()
+  private start?: Pixel
+  private moved = false
+  private spacing = 0
+  private angle = 0
+  private enabled = false
+  get active() {
+    return this.enabled && this.path.orbital
+  }
   constructor(
     private canvas: HTMLCanvasElement,
-    private onPick: (s: Selection) => void,
-    private descend: (p: Point, zoom: number) => void
+    onPick: (s: Selection) => void,
+    surfacePick: (x: number, y: number) => void
   ) {
     this.view.position.z = 4
     this.atmosphere.position.z = -1.2
-    this.sun.position.set(-3, 4, 4)
+    this.shell.renderOrder = -2
     this.sphere.add(this.shell)
     this.stage.add(this.sphere, this.sun, new T.AmbientLight(0xd2e3ff, 1.4), this.atmosphere)
+    const pointer = (ev: MouseEvent): Pixel => {
+      const r = canvas.getBoundingClientRect()
+      return { x: ev.clientX - r.left, y: ev.clientY - r.top }
+    }
     canvas.addEventListener(
       'wheel',
       (ev) => {
-        if (!this.active) return
+        if (!this.enabled) return
         ev.preventDefault()
-        const factor = Math.exp(clamp(-ev.deltaY * 0.0025, -0.5, 0.5))
-        const hit = this.pick(ev.clientX, ev.clientY, false)
-        if (hit && factor > 1) this.aimAt(hit, clamp(factor - 1, 0.15, 0.7))
-        this.magnify(factor)
+        const units = ev.deltaMode === 1 ? 16 : ev.deltaMode === 2 ? canvas.clientHeight : 1
+        this.path.zoom(Math.exp(clamp(-ev.deltaY * units * 0.0023, -0.6, 0.6)), pointer(ev))
       },
       { passive: false }
     )
-    const spacing = () => {
+    const pinch = (init: boolean) => {
       const [a, b] = this.pointers.values()
-      return Math.hypot(a.x - b.x, a.z - b.z)
+      const distance = Math.hypot(a.x - b.x, a.y - b.y)
+      const angle = Math.atan2(b.y - a.y, b.x - a.x)
+      const center = { x: (a.x + b.x) * 0.5, y: (a.y + b.y) * 0.5 }
+      if (!init && this.spacing > 3 && distance > 3) {
+        if (!this.active) {
+          const delta = angle - this.angle
+          if (Math.abs(delta) > 0.001) this.path.rotate(Math.atan2(Math.sin(delta), Math.cos(delta)))
+        }
+        this.path.zoom(distance / this.spacing, center)
+      }
+      this.spacing = distance
+      this.angle = angle
     }
     canvas.addEventListener('pointerdown', (ev) => {
-      if (!this.active) return
+      if (!this.enabled) return
       canvas.setPointerCapture(ev.pointerId)
-      this.pointers.set(ev.pointerId, { x: ev.clientX, z: ev.clientY })
-      this.start = { x: ev.clientX, z: ev.clientY }
+      this.start = pointer(ev)
+      this.pointers.set(ev.pointerId, this.start)
       this.moved = this.pointers.size > 1
-      this.zoomToGround = undefined
-      if (this.pointers.size === 2) this.initialWidth = spacing()
+      if (this.pointers.size === 2) pinch(true)
     })
     canvas.addEventListener('pointermove', (ev) => {
-      const p = this.pointers.get(ev.pointerId)
-      if (!p || !this.active) return
-      const dx = ev.clientX - p.x,
-        dy = ev.clientY - p.z
-      p.x = ev.clientX
-      p.z = ev.clientY
-      if (this.pointers.size === 2) {
-        const d = spacing()
-        if (this.initialWidth > 3) this.magnify(d / this.initialWidth)
-        this.initialWidth = d
+      const old = this.pointers.get(ev.pointerId)
+      if (!this.enabled || !old) return
+      const p = pointer(ev)
+      this.pointers.set(ev.pointerId, p)
+      if (this.pointers.size > 1) {
+        pinch(false)
         return
       }
       if (!this.start) return
-      if (Math.hypot(p.x - this.start.x, p.z - this.start.z) > 4) this.moved = true
-      if (this.moved) {
-        this.targetLon -= (dx / this.radius) * 1.24
-        this.targetLat = clamp(this.targetLat + (dy / this.radius) * 1.24, -1.565, 1.565)
-      }
+      if (Math.hypot(this.start.x - p.x, this.start.y - p.y) > 4) this.moved = true
+      if (!this.moved) return
+      const dx = p.x - old.x,
+        dy = p.y - old.y
+      if (ev.buttons & 2 && !this.active) this.path.rotate(-dx * 0.006, -dy * 0.006)
+      else this.path.pan(dx, dy)
     })
+    canvas.addEventListener('lostpointercapture', (ev) => this.pointers.delete(ev.pointerId))
     canvas.addEventListener('pointercancel', () => this.pointers.clear())
     canvas.addEventListener('pointerup', (ev) => {
-      if (!this.active || !this.pointers.delete(ev.pointerId) || this.moved || ev.button) return
-      const p = this.pick(ev.clientX, ev.clientY)
-      this.onPick(p ? { point: p } : {})
+      if (!this.pointers.delete(ev.pointerId) || this.moved || ev.button || !this.enabled) return
+      if (!this.active) return surfacePick(ev.clientX, ev.clientY)
+      const p = this.pick(pointer(ev))
+      onPick(p ? { point: p } : {})
     })
     canvas.addEventListener('dblclick', (ev) => {
       if (!this.active) return
-      const p = this.pick(ev.clientX, ev.clientY)
-      if (p) this.land(p, 1.45)
+      const p = this.pick(pointer(ev))
+      if (p) this.path.focus(p, 1.6)
     })
   }
-  private pick(x: number, y: number, exact = true): Point | undefined {
+  private pick(pixel: Pixel): Point | undefined {
     const w = this.world!
-    const box = this.canvas.getBoundingClientRect()
-    if (exact) {
-      const ray = new T.Raycaster()
-      ray.setFromCamera(
-        new T.Vector2(((x - box.left) / box.width) * 2 - 1, 1 - ((y - box.top) / box.height) * 2),
-        this.view
-      )
-      const hit = ray.intersectObject(this.shell, false)[0]
-      if (hit?.faceIndex == null) return
-      const index = this.shell.geometry.userData.owners[Math.floor(hit.faceIndex / 2)]
-      const t = w.tiles[index]
-      return { x: t.x, z: t.z }
-    }
-    const sx = (x - box.left - box.width / 2) / this.radius,
-      sy = (box.height / 2 - y + this.view.position.y * this.radius) / this.radius
-    if (sx * sx + sy * sy > 1) return
-    // Inverse the same rotation used to render. Intersect the front cap only.
-    const p = new T.Vector3(sx, sy, Math.sqrt(1 - sx * sx - sy * sy)).applyQuaternion(
-      this.sphere.quaternion.clone().invert()
-    )
-    const n = w.config.size
-    return {
-      x: wrap(Math.floor(n * (0.5 + Math.atan2(p.x, p.z) / tau)), n),
-      z: clamp(Math.floor((n * Math.acos(clamp(p.y, -1, 1))) / tau), 0, n / 2 - 1),
-    }
-  }
-  project(p: Point) {
-    const w = this.world!,
-      n = w.config.size
-    const pos = normal(p.x, p.z, n).applyQuaternion(this.sphere.quaternion)
-    const r = this.radius * (1 + relief(tile(w, p)?.h ?? 0))
-    return {
-      x: this.canvas.clientWidth / 2 + pos.x * r,
-      y: this.canvas.clientHeight / 2 - pos.y * r + this.view.position.y * this.radius,
-      visible: pos.z > 0.12,
-    }
-  }
-  get center(): Point {
-    const n = this.world!.config.size
-    return {
-      x: wrap(Math.round(n * (0.5 + this.lon / tau) - 0.5), n),
-      z: clamp(Math.round(n * (0.25 - this.lat / tau) - 0.5), 0, n / 2 - 1),
-    }
-  }
-  private aimAt(p: Point, frac = 1) {
-    const n = this.world!.config.size
-    this.targetLon += arc(longitude(p, n) - this.targetLon) * frac
-    this.targetLat += (latitude(p, n) - this.targetLat) * frac
-  }
-  get limit() {
-    return Math.max(2.2, this.world!.config.size / 118)
-  }
-  magnify(factor: number) {
-    this.aim = clamp(this.aim * factor, 0.7, this.limit)
-    if (this.aim < this.limit) this.zoomToGround = undefined
-  }
-  rotate(radians: number) {
-    this.targetLon += radians
-  }
-  land(p: Point, level: number) {
-    this.aimAt(p)
-    this.aim = this.limit
-    this.zoomToGround = { p, level }
-  }
-  enter(w: World, p?: Point, fromSurface = false) {
-    const fresh = this.world !== w
-    this.world = w
-    this.active = true
-    this.lastRender = ''
-    this.aim = 1
-    this.zoomToGround = undefined
-    if (fresh) {
-      this.last = ''
-      if (!this.stage.background) this.stage.background = starField()
-      if (this.banks) {
-        this.sphere.remove(this.banks)
-        this.banks.geometry.dispose()
-        this.banks.material.dispose()
-        this.banks.dispose()
-      }
-      this.banks = clouds(w)
-      this.sphere.add(this.banks)
-    }
-    const start = w.villages[0]
-    this.aimAt(p ?? { x: start.x + w.config.size * 0.135, z: w.config.size * 0.234 })
-    this.zoom = fromSurface ? this.limit : 1
-    this.lon = this.targetLon
-    this.lat = this.targetLat
-  }
-  update(
-    w: World,
-    render: T.WebGLRenderer,
-    dt: number,
-    clock: number,
-    overlay: Overlay,
-    night: boolean
-  ) {
-    const speed = 1 - Math.exp(-dt * 11)
-    this.lat += (this.targetLat - this.lat) * speed
-    this.lon += (this.targetLon - this.lon) * speed
-    this.zoom += (this.aim - this.zoom) * speed
-    if (
-      this.zoom >= this.limit - 0.035 &&
-      this.aim >= this.limit &&
-      Math.abs(this.targetLon - this.lon) < 0.02 &&
-      Math.abs(this.lat - this.targetLat) < 0.02
-    ) {
-      this.active = false
-      this.pointers.clear()
-      this.descend(this.zoomToGround?.p ?? this.center, this.zoomToGround?.level ?? 0.93)
+    if (this.path.flatten > 0) {
+      const p = this.path.at(pixel)
+      if (p) return { x: Math.round(p.x) % w.config.size, z: Math.round(p.z) }
       return
     }
-    const width = this.canvas.clientWidth,
-      height = this.canvas.clientHeight
+    const ray = new T.Raycaster()
+    ray.setFromCamera(
+      new T.Vector2((pixel.x / this.path.width) * 2 - 1, 1 - (pixel.y / this.path.height) * 2),
+      this.view
+    )
+    const hit = ray.intersectObject(this.shell, false)[0]
+    if (hit?.faceIndex == null) return
+    const t = w.tiles[this.shell.geometry.userData.owners[Math.floor(hit.faceIndex / 2)]]
+    return { x: t.x, z: t.z }
+  }
+  reset(w: World, halfSpan: number) {
+    this.pointers.clear()
+    this.enabled = !!w.config.planet
+    this.world = w
+    this.last = this.lastRender = ''
+    if (this.banks) {
+      this.sphere.remove(this.banks)
+      this.banks.geometry.dispose()
+      this.banks.material.dispose()
+      this.banks.dispose()
+      this.banks = undefined
+    }
+    if (!this.enabled) return
+    this.path.reset(w, this.canvas.clientWidth, this.canvas.clientHeight, halfSpan)
+    this.sky ??= starField()
+    this.banks = clouds(w)
+    this.banks.material.transparent = true
+    this.banks.renderOrder = -1
+    this.sphere.add(this.banks)
+  }
+  render(w: World, render: T.WebGLRenderer, clock: number, overlay: Overlay, night: boolean) {
+    const f = this.path
+    const { width, height, latitude, longitude, radius, detail, flatten } = f
     const key = [
       w.terrainVersion,
       w.temperature,
@@ -239,14 +171,14 @@ export class Orbit {
       width,
       height,
       key,
-      this.lat.toFixed(6),
-      this.lon.toFixed(6),
-      this.zoom.toFixed(6),
+      latitude.toFixed(6),
+      longitude.toFixed(6),
+      f.level.toFixed(6),
       clock,
       night,
       render.getPixelRatio(),
     ].join('/')
-    if (frameKey === this.lastRender) return
+    if (!detail && frameKey === this.lastRender) return
     this.lastRender = frameKey
     if (this.last !== key) {
       if (!this.last || !recolor(w, this.shell.geometry, overlay)) {
@@ -255,26 +187,39 @@ export class Orbit {
       }
       this.last = key
     }
-    const wide = width > 800
-    const portrait = width <= 700 && height >= 644
-    const space = portrait ? (height - 384) * 0.48 : height * (wide ? 0.339 : 0.32)
-    this.radius = Math.min(space, width * (wide ? 0.395 : 0.435)) * this.zoom
-    const bg = this.stage.background as T.Texture
     const aspect = width / height
-    bg.repeat.set(Math.min(1, aspect / 1.6), Math.min(1, 1.6 / aspect))
-    bg.offset.set((1 - bg.repeat.x) / 2, (1 - bg.repeat.y) / 2)
-    this.view.left = -(this.view.right = width / (2 * this.radius))
-    this.view.bottom = -(this.view.top = height / (2 * this.radius))
-    this.view.position.y = wide ? (-height * 0.025) / this.radius : portrait ? 8 / this.radius : 0
+    this.sky!.repeat.set(Math.min(1, aspect / 1.6), Math.min(1, 1.6 / aspect))
+    this.sky!.offset.set((1 - this.sky!.repeat.x) / 2, (1 - this.sky!.repeat.y) / 2)
+    this.view.left = -(this.view.right = width / (2 * radius))
+    this.view.bottom = -(this.view.top = height / (2 * radius))
+    this.view.position.y = f.offsetY / radius
     this.view.updateProjectionMatrix()
-    this.sphere.rotation.set(this.lat, -this.lon, 0, 'XYZ')
-    this.shell.material.uniforms.time.value = clock
-    const sun = this.shell.material.uniforms.sun.value
+    this.sphere.rotation.set(latitude, -longitude, 0, 'XYZ')
+    const u = this.shell.material.uniforms
+    u.time.value = clock
+    u.unfold.value = flatten
+    u.width.value = w.config.size
+    u.originCell.value.set(f.center.x, f.center.z)
+    u.opacity.value = 1 - detail
+    const sun = u.sun.value
     sun.set(-0.55, 0.55, 0.69).normalize()
     if (night) sun.applyAxisAngle(new T.Vector3(0, 1, 0), (clock * tau) / 80)
     this.sun.position.copy(sun).multiplyScalar(5)
-    this.banks!.visible = overlay === 'none'
+    this.banks!.visible = overlay === 'none' && flatten < 0.45
+    this.banks!.material.opacity = 1 - ramp(0, 0.45, flatten)
     this.banks!.rotation.y = clock * 0.003
-    render.render(this.stage, this.view)
+    this.atmosphere.visible = flatten < 0.98
+    this.stage.background = detail ? null : this.sky!
+    // At this point both cameras are exactly north-up with equal pixel scale.
+    // Reveal the already-rendered diorama through the aligned tile faces.
+    if (detail) {
+      render.autoClear = false
+      render.clearDepth()
+    }
+    try {
+      render.render(this.stage, this.view)
+    } finally {
+      render.autoClear = true
+    }
   }
 }

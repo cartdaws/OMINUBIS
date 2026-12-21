@@ -110,7 +110,7 @@ export class Scene {
     controls.azimuthRotateSpeed = 0.55
     controls.polarRotateSpeed = 0.36
     canvas.addEventListener('pointerdown', (e) => {
-      if (this.inOrbit) return
+      if (this.w?.config.planet) return
       if (e.pointerType === 'touch') this.userZoom = 0
       this.start = e.isPrimary && !e.button ? { x: e.clientX, y: e.clientY } : undefined
     })
@@ -126,30 +126,19 @@ export class Scene {
     canvas.addEventListener('wheel', () => {
       this.userZoom = 0
     })
-    this.orbitView = new Orbit(canvas, onPick, (p, zoom) => this.arrive(p, zoom))
+    this.orbitView = new Orbit(canvas, onPick, (x, y) => this.pick(x, y))
   }
 
   get inOrbit() {
     return this.orbitView.active
   }
+  get surfaceMix() {
+    return this.w?.config.planet ? this.orbitView.path.detail : 1
+  }
   globe() {
     if (!this.w?.config.planet) return
-    if (this.inOrbit) {
-      this.orbitView.land(this.center, 1.45)
-      return
-    }
-    this.start = undefined
-    this.controls.enabled = false
-    this.orbitView.enter(this.w, { ...this.center }, true)
-  }
-  private arrive(p: Point, zoom: number) {
-    this.frozenKey = ''
-    this.controls.enabled = true
-    const y = this.ground(p) + 0.25
-    this.controls.setLookAt(p.x, y + 145, p.z + 15, p.x, y, p.z, false)
-    this.controls.zoomTo(0.68, false)
-    this.controls.setLookAt(p.x + 56, y + 98, p.z + 97, p.x, y, p.z, true)
-    this.controls.zoomTo((this.userZoom = zoom), true)
+    if (this.inOrbit) this.orbitView.path.focus(this.center, 1.6)
+    else this.orbitView.path.overview()
   }
 
   private pick(x: number, y: number) {
@@ -176,7 +165,7 @@ export class Scene {
     return this.w ? Math.max(0, tile(this.w, p)?.h ?? 0) * RISE : 0
   }
   project(p: Point, height = 0) {
-    if (this.inOrbit) return this.orbitView.project(p)
+    if (this.w?.config.planet) return this.orbitView.path.project(p, height)
     const n = this.w?.config.planet ? this.w.config.size : 0
     const x = n ? p.x + n * Math.round((this.center.x - p.x) / n) : p.x
     const q = new T.Vector3(x, this.ground(p) + height, p.z).project(this.camera)
@@ -184,16 +173,12 @@ export class Scene {
     return { visible: true, x: ((q.x + 1) * r.width) / 2 + r.x, y: ((1 - q.y) * r.height) / 2 + r.y }
   }
   focus(p: Point, zoom?: number) {
-    if (this.inOrbit) return this.orbitView.land(p, zoom ?? 2)
-    if (this.w?.config.planet && Math.hypot(p.x - this.center.x, p.z - this.center.z) > 68 && zoom) {
-      this.globe()
-      return this.orbitView.land(p, zoom)
-    }
+    if (this.w?.config.planet) return this.orbitView.path.focus(p, zoom)
     this.controls.moveTo(p.x, this.ground(p) + 0.56, p.z, true)
     if (zoom !== undefined) this.controls.zoomTo((this.userZoom = zoom), true)
   }
   zoom(factor: number) {
-    if (this.inOrbit) return this.orbitView.magnify(factor)
+    if (this.w?.config.planet) return this.orbitView.path.zoom(factor)
     this.userZoom = clamp(
       (this.userZoom || this.level) * factor,
       this.controls.minZoom,
@@ -202,17 +187,11 @@ export class Scene {
     this.controls.zoomTo(this.userZoom, true)
   }
   orbit(radians: number) {
-    if (this.inOrbit) return this.orbitView.rotate(radians)
+    if (this.w?.config.planet) return this.orbitView.path.rotate(radians)
     this.controls.rotate(radians, 0, true)
   }
   reset(smooth = true) {
-    if (this.w?.config.planet) {
-      const v = this.w.villages[0]
-      if (this.inOrbit) return this.orbitView.land(v, 1.6)
-      this.controls.setLookAt(v.x + 56, 98, v.z + 97, v.x, this.ground(v), v.z, smooth)
-      this.controls.zoomTo((this.userZoom = 1.6), smooth)
-      return
-    }
+    if (this.w?.config.planet) return this.orbitView.path.focus(this.w.villages[0], 1.6)
     const c = (this.w?.config.size ?? 64) * 0.5
     this.controls.setLookAt(c + 56, 98, c + 97, c, 1.1, c, smooth)
     this.controls.zoomTo((this.userZoom = 1), smooth)
@@ -262,7 +241,7 @@ export class Scene {
     if (this.w !== w) {
       this.frozenKey = ''
       this.w = w
-      this.controls.minZoom = w.config.planet ? 0.58 : 0.27
+      this.orbitView.reset(w, this.camera.top)
       this.controls.enabled = !w.config.planet
       this.controls.setBoundary(
         new Box3(
@@ -270,26 +249,34 @@ export class Scene {
           new Vector3(n + 2, 17, w.config.planet ? n / 2 - 1 : n + 2)
         )
       )
-      if (w.config.planet) this.orbitView.enter(w)
-      else {
-        this.orbitView.active = false
-        this.reset(false)
-      }
+      if (!w.config.planet) this.reset(false)
     }
-    // Damping integrates real elapsed time even on software WebGL. At a low
-    // frame rate the view should still arrive promptly after a tap or keypress.
     dt = clamp(dt, 0, 0.5)
     if (!paused) this.clock += dt
-    if (this.inOrbit) {
-      this.orbitView.update(w, this.render, dt, this.clock, this.overlay, this.nightCycle)
-      if (this.inOrbit) {
-        Object.assign(this.center, this.orbitView.center)
-        this.level = 0.2 * this.orbitView.zoom
+    const path = this.orbitView.path
+    let changed: boolean
+    if (w.config.planet) {
+      path.resize(this.canvas.clientWidth, this.canvas.clientHeight, this.camera.top)
+      changed = path.update(dt)
+      Object.assign(this.center, path.center)
+      this.level = path.level
+      if (!path.detail) {
+        this.frozenKey = ''
+        this.orbitView.render(w, this.render, this.clock, this.overlay, this.nightCycle)
         return
       }
+      const camera = this.camera
+      camera.zoom = path.level
+      camera.rotation.set(path.polar - Math.PI / 2, path.azimuth, 0, 'YXZ')
+      camera.position.set(0, 0, 142).applyQuaternion(camera.quaternion)
+      camera.position.x += path.center.x
+      camera.position.y += path.altitude
+      camera.position.z += path.center.z
+      camera.updateProjectionMatrix()
+    } else {
+      this.controls.smoothTime = dt > 0.15 ? 0.085 : 0.22
+      changed = this.controls.update(dt)
     }
-    this.controls.smoothTime = dt > 0.15 ? 0.085 : 0.22
-    const changed = this.controls.update(dt)
     this.camera.updateMatrixWorld()
     // Paused worlds do not spend GPU time re-drawing the same scene under panels.
     const key = paused
@@ -309,30 +296,20 @@ export class Scene {
       : ''
     if (paused && !changed && this.frozenKey === key) return
     this.frozenKey = key
-    this.controls.getTarget(this.target, false)
-    this.center.x = this.target.x
-    this.center.z = this.target.z
-    // Wheel zoom toward the pointer may leave a focal point above or below
-    // the playable surface. Project it back so the command target stays centered.
-    const camera = this.camera.position
-    const rise = camera.y - this.target.y
-    if (rise > 0) {
-      const offset = (this.ground(this.center) - this.target.y) / rise
-      this.center.x += (camera.x - this.target.x) * offset
-      this.center.z += (camera.z - this.target.z) * offset
-    }
-    this.level = this.camera.zoom
-    if (w.config.planet) {
-      if (this.target.x < -0.5 || this.target.x >= n - 0.5) {
-        this.controls.moveTo(wrap(this.target.x + 0.5, n) - 0.5, this.target.y, this.target.z, false)
+    if (!w.config.planet) {
+      this.controls.getTarget(this.target, false)
+      this.center.x = this.target.x
+      this.center.z = this.target.z
+      // Wheel zoom toward the pointer may leave a focal point above or below
+      // the playable surface. Project it back so the command target stays centered.
+      const camera = this.camera.position
+      const rise = camera.y - this.target.y
+      if (rise > 0) {
+        const offset = (this.ground(this.center) - this.target.y) / rise
+        this.center.x += (camera.x - this.target.x) * offset
+        this.center.z += (camera.z - this.target.z) * offset
       }
-      // Keep the local projection continuous across the date line. tile()
-      // and command targeting wrap back to canonical coordinates.
-      this.center.z = clamp(this.center.z, 0, n / 2 - 1)
-      if (this.level <= 0.586) {
-        this.globe()
-        return
-      }
+      this.level = this.camera.zoom
     }
     const phase = (2 * Math.PI * w.day) / 120
     this.weather +=
@@ -359,7 +336,12 @@ export class Scene {
       Object.assign(lens, { left: -extent, right: extent, top: extent, bottom: -extent })
       lens.updateProjectionMatrix()
     }
-    this.sea.update(w, this.clock, this.controls.azimuthAngle, this.light * (1 - 0.51 * darkness))
+    this.sea.update(
+      w,
+      this.clock,
+      w.config.planet ? path.azimuth : this.controls.azimuthAngle,
+      this.light * (1 - 0.51 * darkness)
+    )
     this.sky.update(n, this.clock, this.level, this.camera, local)
     this.terrain.update(
       w,
@@ -386,5 +368,6 @@ export class Scene {
       this.ring.position.set(x, this.ground(item) + 0.055, item.z)
     }
     this.render.render(this.scene, this.camera)
+    if (this.inOrbit) this.orbitView.render(w, this.render, this.clock, this.overlay, this.nightCycle)
   }
 }
