@@ -1,4 +1,4 @@
-import { YEAR, clamp, dist, log, random, tile } from './model'
+import { YEAR, clamp, dist, hash, log, random, tile, worldDistance, wrap } from './model'
 import type { Building, Person, Point, Tile, Village, World } from './model'
 import { localTemperature } from './sim'
 
@@ -20,7 +20,111 @@ const neighbors = [
   [-1, 0],
   [0, -1],
 ]
-const key = (p: Point) => p.z * 1000 + p.x
+
+// Distances in the immediate neighborhood of a town are measured on its tile
+// grid. Longitude wraps across the map cut just as it does in the globe view.
+export function deltaX(w: World, from: number, to: number) {
+  const d = to - from,
+    n = w.config.size
+  return w.config.planet && Math.abs(d) > n / 2 ? d - Math.sign(d) * n : d
+}
+
+export function gridDistance(w: World, a: Point, b: Point) {
+  return Math.hypot(deltaX(w, a.x, b.x), b.z - a.z)
+}
+
+const key = (w: World, p: Point) => p.z * 1000 + (w.config.planet ? wrap(p.x, w.config.size) : p.x)
+
+export function nearestVillage(w: World, p: Point): Village {
+  return w.villages.reduce((a, b) => (worldDistance(w, a, p) < worldDistance(w, b, p) ? a : b))
+}
+
+// Founding a distant outpost and previewing it share this non-mutating lookup.
+// Even a short ocean crossing may separate two islands. Check that local land
+// connects to the settlement via a bounded overland route, allowing river fords.
+function connected(w: World, point: Point, v: Village) {
+  if (worldDistance(w, point, v) > 24 || gridDistance(w, point, v) > 24) return false
+  const origin = tile(w, point)
+  if (!origin) return false
+  const queue = [origin],
+    seen = new Set(queue)
+  for (const t of queue) {
+    if (t.x === v.x && t.z === v.z) return true
+    for (const [dx, dz] of neighbors) {
+      const u = tile(w, { x: t.x + dx, z: t.z + dz })
+      if (u && !seen.has(u) && (u.h >= 1 || u.river) && gridDistance(w, u, v) <= 26) {
+        seen.add(u)
+        queue.push(u)
+      }
+    }
+  }
+  return false
+}
+
+export function settlement(w: World, p: Point): Village {
+  const v = nearestVillage(w, p)
+  if (!w.config.planet || connected(w, p, v)) return v
+  // A second village on this landmass may be closer by foot than the one across the inlet.
+  const alternate = w.villages
+    .filter((u) => u !== v && connected(w, p, u))
+    .sort((a, b) => worldDistance(w, p, a) - worldDistance(w, p, b))[0]
+  if (alternate) return alternate
+  const start = [
+    'Ash',
+    'Green',
+    'Nor',
+    'Willow',
+    'Sol',
+    'West',
+    'Kestrel',
+    'Grey',
+    'Juniper',
+    'Lake',
+    'Silver',
+    'Raven',
+  ]
+  const end = [
+    'haven',
+    'reach',
+    'point',
+    'field',
+    'mere',
+    'dale',
+    'wood',
+    'watch',
+    'ford',
+    'bank',
+    'ridge',
+    'stone',
+  ]
+  const h = hash(w.config.seed + '@' + p.x + ',' + p.z)
+  const base = start[h % start.length] + end[Math.floor(h / start.length) % end.length]
+  let name = base
+  for (let i = 2; w.villages.some((c) => c.name === name); i++) name = base + ' ' + i
+  return {
+    id: w.nextId,
+    name,
+    x: p.x,
+    z: p.z,
+    food: 0,
+    wood: 0,
+    stone: 0,
+    tech: [],
+    government: 'Kin group',
+    stability: 75,
+    wealth: 0,
+    price: 1,
+    religion: 'None',
+    roads: [],
+  }
+}
+
+export function establish(w: World, v: Village) {
+  if (v.id !== w.nextId) return
+  w.nextId++
+  w.villages.push(v)
+  log(w, 'society', v.name + ' was founded with separate stores and local rule.', v)
+}
 
 function clear(w: World, t: Tile) {
   if (!t.trees) return
@@ -34,20 +138,20 @@ function connect(w: World, v: Village, b: Building) {
   for (const building of w.buildings) {
     for (let dx = -1; dx <= 1; ++dx)
       for (let dz = -1; dz <= 1; ++dz) {
-        occupied.add(key({ x: building.x + dx, z: building.z + dz }))
+        occupied.add(key(w, { x: building.x + dx, z: building.z + dz }))
       }
   }
-  const roads = new Set(v.roads.map(key))
+  const roads = new Set(v.roads.map((p) => key(w, p)))
   const door = neighbors
     .map(([dx, dz]) => tile(w, { x: b.x + dx * 2, z: b.z + dz * 2 }))
-    .find((t) => t && t.h > 0 && !occupied.has(key(t)))
-  if (!door || roads.has(key(door))) return
+    .find((t) => t && t.h > 0 && !occupied.has(key(w, t)))
+  if (!door || roads.has(key(w, door))) return
   const parent = new Map<Tile, Tile | undefined>([[door, undefined]])
   const queue = [door]
   let end: Tile | undefined = door
   if (roads.size)
     for (const t of queue) {
-      if (roads.has(key(t))) {
+      if (roads.has(key(w, t))) {
         end = parent.get(t)
         break
       }
@@ -58,7 +162,7 @@ function connect(w: World, v: Village, b: Building) {
           next.h <= 0 ||
           Math.abs(t.h - next.h) > 1 ||
           parent.has(next) ||
-          occupied.has(key(next))
+          occupied.has(key(w, next))
         )
           continue
         parent.set(next, t)
@@ -74,7 +178,7 @@ function connect(w: World, v: Village, b: Building) {
 }
 
 /** Search flat lots, compact first. Farms value water and fertility, houses prefer road access. */
-function place(
+function chooseLot(
   w: World,
   v: Village,
   kind: Kind,
@@ -87,10 +191,10 @@ function place(
   for (const b of w.buildings) {
     for (let dx = -2; dx <= 2; ++dx)
       for (let dz = -2; dz <= 2; ++dz) {
-        blocked.add(key({ x: b.x + dx, z: b.z + dz }))
+        blocked.add(key(w, { x: b.x + dx, z: b.z + dz }))
       }
   }
-  const roads = new Set(w.villages.flatMap((c) => c.roads.map(key)))
+  const roads = new Set(w.villages.flatMap((c) => c.roads.map((p) => key(w, p))))
   const x = Math.round(near.x),
     z = Math.round(near.z)
   let choice: Tile | undefined,
@@ -99,16 +203,17 @@ function place(
     for (let dz = -radius; dz <= radius; ++dz) {
       const t = tile(w, { x: x + dx, z: z + dz })
       const d = Math.hypot(dx, dz)
-      if (!t || t.h <= 0 || d > radius || d > best + 4 || blocked.has(key(t))) continue
+      if (!t || t.h <= 0 || d > radius || d > best + 4 || blocked.has(key(w, t))) continue
       // Reserve neighboring settlements' land. Established masons can terrace mild slopes.
       if ((initial || !complete) && w.villages.length > 1) {
-        const range = (t.x - v.x) ** 2 + (t.z - v.z) ** 2
-        if (w.villages.some((c) => c !== v && (t.x - c.x) ** 2 + (t.z - c.z) ** 2 < range)) continue
+        const range = deltaX(w, v.x, t.x) ** 2 + (t.z - v.z) ** 2
+        if (w.villages.some((c) => c !== v && deltaX(w, c.x, t.x) ** 2 + (t.z - c.z) ** 2 < range))
+          continue
       }
       let flat = true,
         trees = 0,
         grading = 0
-      const tolerance = initial && v.tech.includes('Masonry') ? 1 : 0
+      const tolerance = (initial && v.tech.includes('Masonry')) || w.config.planet ? 1 : 0
       for (let i = -1; i <= 1; ++i)
         for (let j = -1; j <= 1; ++j) {
           const neighbor = tile(w, { x: t.x + i, z: t.z + j })
@@ -116,7 +221,7 @@ function place(
             !neighbor ||
             neighbor.h < 1 ||
             Math.abs(neighbor.h - t.h) > tolerance ||
-            roads.has(key(neighbor))
+            roads.has(key(w, neighbor))
           )
             flat = false
           else {
@@ -129,7 +234,7 @@ function place(
       if (!complete) {
         score += trees * 0.55 + random(w) * 1.5
         if (kind === 'Farm') score -= 2 * (t.moisture + t.fertility)
-        else if (neighbors.some(([i, j]) => roads.has(key({ x: t.x + i * 2, z: t.z + j * 2 }))))
+        else if (neighbors.some(([i, j]) => roads.has(key(w, { x: t.x + i * 2, z: t.z + j * 2 }))))
           score -= 1.8
       }
       if (score < best) {
@@ -137,7 +242,24 @@ function place(
         choice = t
       }
     }
+  return choice
+}
+
+function place(
+  w: World,
+  v: Village,
+  kind: Kind,
+  near: Point,
+  radius: number,
+  complete: boolean,
+  initial = false
+) {
+  const choice = chooseLot(w, v, kind, near, radius, complete, initial)
   if (!choice) return
+  return buildLot(w, v, kind, choice, complete, initial)
+}
+
+function buildLot(w: World, v: Village, kind: Kind, choice: Tile, complete: boolean, initial = false) {
   const b: Building = {
     id: w.nextId++,
     x: choice.x,
@@ -161,11 +283,19 @@ function place(
   return b
 }
 
-/** Divine Architect bypasses labor and resource costs, but still needs a vacant level plot. */
+/** Resolve the actual lot before assigning its town. No cloning of planetary terrain is needed. */
+export function architectSite(w: World, kind: Kind, point: Point) {
+  const v = nearestVillage(w, point)
+  const lot = chooseLot(w, v, kind, point, dist(v, point) === 0 ? 12 : 4, true)
+  if (!lot) return
+  return { lot, owner: w.config.planet ? settlement(w, lot) : v }
+}
+
 export function construct(w: World, kind: Kind, point: Point): Building | undefined {
-  const v = w.villages.reduce((a, b) => (dist(a, point) < dist(b, point) ? a : b))
-  // An untargeted order is anchored at the town square. Look out to its outskirts.
-  return place(w, v, kind, point, dist(v, point) === 0 ? 12 : 4, true)
+  const site = architectSite(w, kind, point)
+  if (!site) return
+  establish(w, site.owner)
+  return buildLot(w, site.owner, kind, site.lot, true)
 }
 
 function steward(w: World, people: Person[], faith: number) {
@@ -358,9 +488,10 @@ function economy(w: World, v: Village, people: Person[]) {
   for (const p of people) {
     if (p.age >= 14 * YEAR && p.health > 25) {
       ++workers
-      if (p.action === 'Farming') ++farmers
-      if (p.action === 'Building') ++builders
-      if (p.action === 'Crafting') ++artisans
+      // Skill scales the specialist contribution while leaving the worker count unchanged.
+      if (p.action === 'Farming') farmers += 1 + 0.5 * (p.life?.skills.Farmer ?? 0)
+      if (p.action === 'Building') builders += 1 + 0.5 * (p.life?.skills.Builder ?? 0)
+      if (p.action === 'Crafting') artisans += 1 + 0.5 * (p.life?.skills.Artisan ?? 0)
     }
     if (p.health < 75) ++sick
     if (p.hunger > 50) ++hungry
@@ -383,7 +514,7 @@ function economy(w: World, v: Village, people: Person[]) {
   for (const b of buildings)
     if (b.progress === 1 && b.kind === 'Farm') {
       const t = tile(w, b)!
-      const temperature = localTemperature(w, t.h)
+      const temperature = localTemperature(w, t.h, t.z)
       const heat = clamp(Math.min((temperature + 3) / 15, (42 - temperature) / 16))
       const wet = clamp((t.moisture + water) * 1.8)
       if (v.flow) {
@@ -439,12 +570,12 @@ function trade(w: World, groups: Map<Village, Person[]>) {
         !w.buildings.some((b) => b.kind === 'Market' && b.progress === 1 && b.village === seller.id)
       )
         continue
-      const steps = Math.ceil(dist(buyer, seller))
+      const steps = Math.ceil(worldDistance(w, buyer, seller))
       let cost = 1
       for (let i = 1; i < steps; ++i) {
         const f = i / steps
         const t = tile(w, {
-          x: buyer.x + (seller.x - buyer.x) * f,
+          x: buyer.x + deltaX(w, buyer.x, seller.x) * f,
           z: buyer.z + (seller.z - buyer.z) * f,
         })!
         cost += 0.01 + Math.max(0, t.h - 3) * 0.025 + (t.h < 1 ? 0.15 : 0)

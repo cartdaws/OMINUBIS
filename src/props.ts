@@ -41,6 +41,10 @@ const clothColors = [
 const hairColors = [0x512d26, 0x2d2022, 0xef8a22, 0xa83621, 0x4c352e, 0x8b491e, 0xffbd4e]
 const half = Math.PI / 2,
   tau = Math.PI * 2
+// At the date line draw each prop in the same unwrapped strip as the ground.
+function imageX(n: number, x: number, center: number) {
+  return n ? x + n * Math.round((center - x) / n) : x
+}
 const height = (w: World, p: Point) => (tile(w, p)?.h ?? 0) * RISE
 const blockHeights = {
   House: 2.15,
@@ -163,14 +167,16 @@ class Architecture {
     const p = new T.Vector3(x, y, z).applyMatrix4(this.b.base)
     return { x: p.x, y: p.y, z: p.z, v: this.v }
   }
-  roads(w: World) {
+  roads(w: World, project: (p: Point) => number | undefined) {
     const b = this.b
     for (const v of w.villages)
       for (const p of v.roads) {
+        const x = project(p)
+        if (x === undefined) continue
         const y = height(w, p)
         if (y < RISE) continue
         this.seed = (p.x + 79 * p.z) * 917
-        b.at(p.x, y, p.z)
+        b.at(x, y, p.z)
         b.box(
           0,
           0.012,
@@ -193,9 +199,9 @@ class Architecture {
         }
       }
   }
-  build(w: World, item: Building) {
-    const { x, z, id, kind, progress } = item
-    this.seed = id * 3137 + x * 211 + z
+  build(w: World, item: Building, x: number) {
+    const { z, id, kind, progress } = item
+    this.seed = id * 3137 + item.x * 211 + z
     this.v = item.village
     const y = height(w, item)
     if (y <= 0) return
@@ -536,7 +542,10 @@ class Architecture {
         const s = this.anchor(dx, 0, dz)
         if (tile(w, s)?.trees || height(w, s) !== s.y) continue
         const clear = w.buildings.every(
-          (q) => q.id === item.id || Math.abs(q.x - s.x) > 1.9 || Math.abs(q.z - s.z - 0.4) > 2.35
+          (q) =>
+            q.id === item.id ||
+            Math.abs(imageX(w.config.planet ? w.config.size : 0, q.x, s.x) - s.x) > 1.9 ||
+            Math.abs(q.z - s.z - 0.4) > 2.35
         )
         if (clear && this.flocks.every((q) => Math.hypot(q.x - s.x, q.z - s.z) > 1.9)) {
           this.flocks.push(s)
@@ -598,6 +607,7 @@ export class Props {
   private steam: Blocks
   private town: Architecture
   private world?: World
+  private projected = new Map<number, number>()
   private revision = ''
   private poses = new Map<number, Walker>()
   private visible = new Set<number>()
@@ -650,20 +660,21 @@ export class Props {
     for (const i of sign)
       for (const j of sign) b.box(i * 0.117, 0.076, j * 0.176, 0.067, 0.152, 0.07, shadow)
   }
-  private character(w: World, p: Person, dt: number, time: number, selected: boolean) {
+  private character(w: World, p: Person, targetX: number, dt: number, time: number, selected: boolean) {
     const b = this.live
+    const kind = p.species ? w.species?.[p.species - 1] : undefined
     const id = p.id,
       years = p.age / YEAR,
-      scale = clamp(0.54 + (0.46 * years) / 16, 0.54, 1)
+      scale = clamp(0.54 + (0.46 * years) / 16, 0.54, 1) * (kind?.stature ?? 1)
     const pose = this.poses.get(id) ?? {
-      x: p.x,
+      x: targetX,
       y: height(w, p),
       z: p.z,
       angle: (id % 4) * half,
       stride: 0,
     }
     this.poses.set(id, pose)
-    const dx = p.x - pose.x,
+    const dx = targetX - pose.x,
       dz = p.z - pose.z,
       d = Math.sqrt(dx * dx + dz * dz)
     const walking = d > 0.009 && !p.frozen
@@ -684,7 +695,7 @@ export class Props {
     const sway = walking ? Math.sin(pose.stride) : 0
     const nod = Math.sin(time * 4.5 + id)
     const detail = this.lod >= 1.55 || selected
-    const skin = skinColors[(id * 13) % skinColors.length],
+    const skin = kind ? parseInt(kind.color.slice(1), 16) : skinColors[(id * 13) % skinColors.length],
       hair = years > 62 ? 0xbcb3a4 : hairColors[id % 7]
     const tunic = p.frozen ? 0x9de3ff : p.prophet ? ivory : clothColors[id % 9]
     const sleep = p.action === 'Sleeping'
@@ -704,6 +715,11 @@ export class Props {
       b.box(i * 0.167, 0.244 + Math.abs(reach) * 0.88, reach * 1.55, 0.091, 0.096, 0.101, skin)
     }
     const head = 0.559 + 0.009 * nod
+    if (kind)
+      for (const i of sign) {
+        b.box(i * 0.18, head + 0.02, -0.015, 0.086, 0.14, 0.095, skin)
+        b.box(i * 0.205, head + 0.11, -0.02, 0.047, 0.085, 0.077, skin)
+      }
     b.box(0, head, 0, 0.311, 0.284, 0.294, skin)
     b.box(0, head + 0.113, -0.025, 0.342, 0.141, 0.34, hair)
     if (detail) {
@@ -746,7 +762,20 @@ export class Props {
       this.times.clear()
     }
     this.lod = level
+    // Cache architecture around a coarse camera cell. Keep enough padding for
+    // tilted views and shadows. Culling this batch avoids submitting distant cities.
+    const n = w.config.planet ? w.config.size : 0
+    const cx = Math.round(center.x / 12) * 12,
+      cz = Math.round(center.z / 12) * 12
+    const margin = level > 2 ? 76 : level > 1 ? 106 : 172
+    const project = (p: Point) => {
+      const x = imageX(n, p.x, cx)
+      return n && Math.max(Math.abs(cx - x), Math.abs(cz - p.z)) > margin ? undefined : x
+    }
     const revision = [
+      n ? cx : 0,
+      n ? cz : 0,
+      margin,
       w.terrainVersion,
       w.structuresVersion,
       Math.floor(w.day / 15),
@@ -757,8 +786,14 @@ export class Props {
       this.houses.clear()
       this.lamps.clear()
       this.town = new Architecture(this.houses, this.lamps)
-      this.town.roads(w)
-      for (const structure of w.buildings) this.town.build(w, structure)
+      this.town.roads(w, project)
+      this.projected.clear()
+      for (const structure of w.buildings) {
+        const x = project(structure)
+        if (x === undefined) continue
+        this.projected.set(structure.id, x)
+        this.town.build(w, structure, x)
+      }
       this.houses.finish()
       this.lamps.finish()
     }
@@ -796,7 +831,7 @@ export class Props {
       const ids = new Set(w.people.map((p) => p.id))
       for (const id of this.poses.keys()) if (!ids.has(id)) this.poses.delete(id)
     }
-    const cull = this.camera && w.people.length > 160
+    const cull = this.camera && (n || w.people.length > 160)
     if (cull) {
       this.camera!.updateMatrixWorld()
       this.projection.multiplyMatrices(this.camera!.projectionMatrix, this.camera!.matrixWorldInverse)
@@ -804,10 +839,11 @@ export class Props {
     }
     this.visible.clear()
     for (const p of w.people) {
+      const x = imageX(n, p.x, center.x)
       const selected = selection?.person === p.id
       if (!selected) {
         if (cull) {
-          this.bounds.center.set(p.x, height(w, p) + 0.4, p.z)
+          this.bounds.center.set(x, height(w, p) + 0.4, p.z)
           if (!this.frustum.intersectsSphere(this.bounds)) continue
         } else if (
           !this.camera &&
@@ -819,6 +855,7 @@ export class Props {
       this.character(
         w,
         p,
+        x,
         paused || p.frozen || frozen.has(p.village) ? -1 : dt,
         p.frozen ? 0 : (this.times.get(p.village) ?? 0),
         selected
@@ -838,9 +875,10 @@ export class Props {
     for (const p of w.people) {
       const q = this.poses.get(p.id)
       if (!q || !this.visible.has(p.id)) continue
-      const r = 0.172 + Math.min(0.28, 0.22 / this.lod)
+      const scale = (p.species ? w.species?.[p.species - 1]?.stature : 1) ?? 1
+      const r = 0.172 * scale + Math.min(0.28, 0.22 / this.lod)
       bounds.min.set(q.x - r, q.y, q.z - r)
-      bounds.max.set(q.x + r, q.y + 0.79, q.z + r)
+      bounds.max.set(q.x + r, q.y + 0.79 * scale, q.z + r)
       if (ray.ray.intersectBox(bounds, tmp)) {
         const d = tmp.distanceToSquared(ray.ray.origin)
         if (d < best) {
@@ -850,10 +888,12 @@ export class Props {
       }
     }
     for (const b of w.buildings) {
+      const x = this.projected.get(b.id)
+      if (x === undefined) continue
       const y = height(w, b),
         r = b.kind === 'Well' ? 0.593 : b.kind === 'Farm' ? 1.323 : 0.94
-      bounds.min.set(b.x - r, y, b.z - r)
-      bounds.max.set(b.x + r, y + blockHeights[b.kind] * (0.18 + 0.82 * b.progress), b.z + r)
+      bounds.min.set(x - r, y, b.z - r)
+      bounds.max.set(x + r, y + blockHeights[b.kind] * (0.18 + 0.82 * b.progress), b.z + r)
       if (ray.ray.intersectBox(bounds, tmp)) {
         const d = tmp.distanceToSquared(ray.ray.origin)
         if (d < best) {

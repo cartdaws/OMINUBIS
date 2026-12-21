@@ -1,3 +1,5 @@
+import type { Life } from './life'
+import type { Species } from './species'
 // Serializable deterministic state. One tile is one render unit, +z points south.
 // Day 0 = spring 1, year 1. One compressed year = 120 days.
 export type Point = { x: number; z: number }
@@ -8,6 +10,7 @@ export type Tile = Point & {
   moisture: number
   food: number
   river: boolean
+  biome?: 'ice' | 'desert' | 'steppe' | 'forest' | 'grass' | 'tundra' | 'tropic'
 }
 // integer h, sea at 0. h>=1 is land. trees integer 0..3, fertility and moisture 0..1, food 0..100.
 export const RISE = 0.46
@@ -16,6 +19,7 @@ export type Config = {
   name: string
   seed: string
   size: number
+  planet?: boolean
   water: number
   mountains: number
   forest: number
@@ -35,6 +39,8 @@ export type Genes = {
   resistance: number
 }
 export type Person = Point & {
+  life?: Life
+  species?: number
   id: number
   name: string
   age: number
@@ -102,6 +108,8 @@ export type EventKind =
 export type Chronicle = { day: number; text: string; kind: EventKind; point?: Point; person?: number }
 export type Rule = { key: 'rain' | 'temperature' | 'oxygen'; before: number; end: number }
 export type World = {
+  species?: Species[]
+  tracked?: number[]
   config: Config
   day: number
   rng: number
@@ -143,6 +151,7 @@ export function tile(w: World, p: Point) {
   const x = Math.round(p.x),
     z = Math.round(p.z),
     n = w.config.size
+  if (w.config.planet) return z >= 0 && z < n / 2 ? w.tiles[z * n + wrap(x, n)] : undefined
   return x >= 0 && z >= 0 && x < n && z < n ? w.tiles[z * n + x] : undefined
 }
 export const dist = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z)
@@ -163,4 +172,41 @@ export const defaults: Config = {
   population: 48,
   start: 'village',
   mode: 'free',
+}
+
+export const planetDefaults: Config = {
+  ...defaults,
+  planet: true,
+  size: 384,
+  water: 0.62,
+  population: 144,
+}
+export const wrap = (x: number, n: number) => ((x % n) + n) % n
+export function worldDistance(w: World, a: Point, b: Point) {
+  if (!w.config.planet) return dist(a, b)
+  const unit = (2 * Math.PI) / w.config.size
+  const h =
+    Math.sin(((a.z - b.z) * unit) / 2) ** 2 +
+    Math.sin((a.z + 0.5) * unit) * Math.sin((b.z + 0.5) * unit) * Math.sin(((a.x - b.x) * unit) / 2) ** 2
+  return (2 * Math.asin(Math.sqrt(clamp(h)))) / unit
+}
+export function coordinates(w: World, p: Point) {
+  const n = w.config.size
+  const lat = 90 - ((p.z + 0.5) * 360) / n,
+    lon = (wrap(p.x + 0.5, n) / n - 0.5) * 360
+  return (
+    Math.abs(lat).toFixed(1) +
+    '°' +
+    (lat < 0 ? 'S' : 'N') +
+    '  ' +
+    Math.abs(lon).toFixed(1) +
+    '°' +
+    (lon < 0 ? 'W' : 'E')
+  )
+}
+
+// Tiles contain only scalar fields. Copy them directly to avoid serializing
+// tens of thousands of small objects for each forecast or rewind.
+export function copyWorld(w: World): World {
+  return { ...structuredClone({ ...w, tiles: [] }), tiles: w.tiles.map((t) => ({ ...t })) }
 }

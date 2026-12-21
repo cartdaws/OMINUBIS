@@ -1,0 +1,202 @@
+.kin-controls,
+.kin-metrics,
+.kin-parents,
+.kin-pair,
+.kin-leaves {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.kin-controls {
+  margin: 12px 0;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+}
+.kin-controls .chip {
+  padding-inline: 5px;
+  text-align: center;
+}
+.kin-swatch {
+  width: 13px;
+  height: 13px;
+  margin: 0 3px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 3px #fff2;
+}
+.kin-metrics {
+  border-block: 1px solid #efdfba1c;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 12px 0;
+  padding-block: 10px;
+  text-align: center;
+}
+.kin-metrics b {
+  display: block;
+  color: var(--bright);
+  font-weight: 550;
+  margin: 3px 0;
+}
+.kin-metrics small {
+  font-size: 11px;
+}
+.kin-metrics meter {
+  display: block;
+  width: 80%;
+  height: 6px;
+  margin: 4px auto;
+  border: 0;
+  background: #060e165e;
+}
+.kin-metrics meter::-webkit-meter-bar {
+  background: transparent;
+  border: 0;
+}
+.kin-metrics meter::-webkit-meter-optimum-value {
+  background: #94cead;
+}
+.kin-node {
+  width: 100%;
+  min-width: 0;
+  border-radius: 10px;
+  border: 1px solid #a5c2d234;
+  padding: 9px 6px;
+  gap: 4px;
+  flex-direction: column;
+  text-align: center;
+  background: #213242;
+  line-height: 1.26;
+}
+.kin-node strong {
+  font-size: 13px;
+  font-weight: 580;
+}
+.kin-node small {
+  font-size: 11px;
+}
+.kin-node small:first-child {
+  color: #a4d1bb;
+}
+.kin-node .i {
+  margin-right: 4px;
+  vertical-align: -2px;
+}
+.kin-node.kin-root {
+  border-color: var(--gold);
+  background: linear-gradient(140deg, #514435, #2b2c2d);
+}
+.kin-root small:first-child {
+  color: var(--bright);
+}
+.kin-node:hover {
+  border-color: var(--gold);
+}
+.kin-parent {
+  align-self: end;
+  min-width: 0;
+}
+.kin-elders {
+  display: grid;
+  gap: 5px;
+  margin-bottom: 14px;
+  position: relative;
+}
+.kin-origin {
+  text-align: center;
+  margin: 6px 0 10px;
+}
+.kin-parents {
+  position: relative;
+  margin-bottom: 20px;
+}
+.kin-parents::before,
+.kin-parents::after,
+.kin-elders::after,
+.kin-children::before,
+.kin-branch::before {
+  content: '';
+  position: absolute;
+}
+.kin-parents::before {
+  bottom: -10px;
+  height: 10px;
+  left: calc(25% - 2px);
+  right: calc(25% - 2px);
+  border: solid var(--line);
+  border-width: 0 1px 1px;
+  border-radius: 0 0 6px 6px;
+}
+.kin-parents::after,
+.kin-elders::after {
+  top: 100%;
+  left: 50%;
+  height: 14px;
+  border-left: 1px solid var(--line);
+}
+.kin-parents::after {
+  top: calc(100% + 10px);
+  height: 10px;
+}
+.kin-parents:has(> :only-child)::before {
+  display: none;
+}
+.kin-parents:has(> :only-child)::after {
+  top: 100%;
+  height: 20px;
+}
+.kin-pair > :only-child,
+.kin-parents > :only-child,
+.kin-leaves > :only-child {
+  grid-column: 1 / -1;
+}
+.kin-parents:has(+ .kin-pair > :nth-child(2))::after {
+  left: calc(25% - 2px);
+}
+.kin-children {
+  margin: 0 0 10px 10px;
+  position: relative;
+}
+.kin-children::before {
+  top: 0;
+  bottom: 1px;
+  border-left: 1px solid var(--line);
+}
+.kin-branch {
+  padding: 13px 0 0 16px;
+  position: relative;
+}
+.kin-branch::before {
+  top: 30px;
+  left: 0;
+  width: 16px;
+  border-top: 1px solid var(--line);
+}
+.kin-leaves {
+  padding: 8px 0 0 9px;
+  margin-left: 12px;
+  border-left: 1px solid var(--line);
+}
+.kin-tracked {
+  margin-bottom: 12px;
+  padding: 0 10px;
+  background: #0614235e;
+  border-radius: 12px;
+  border: 1px solid #a5c2d234;
+}
+.kin-tracked > div:first-child,
+.kin-suggest {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.kin-tracked .line,
+.kin-suggest .line {
+  flex: 1;
+  border: 0;
+}
+.kin-tracked > small {
+  margin-bottom: 6px;
+}
+.kin-tracked > .line {
+  color: var(--gold);
+  font-size: 12px;
+}

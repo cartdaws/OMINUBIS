@@ -1,3 +1,4 @@
+import { generatePlanet } from './planet'
 import { clamp, dist, random, tile, type World, type Point } from './model'
 
 const mix = (a: number, b: number, t: number) => a + (b - a) * t
@@ -30,6 +31,7 @@ function noise(seed: number) {
 }
 
 export function generate(w: World) {
+  if (w.config.planet) return generatePlanet(w)
   const { size: n, mountains, forest, water, seed, population } = w.config
   const c = n / 2,
     rand = () => random(w),

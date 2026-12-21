@@ -1,6 +1,7 @@
 import { chromium } from 'playwright-core'
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
+import { mkdir, readFile } from 'node:fs/promises'
+await mkdir('.artifacts', { recursive: true })
 const browser = await chromium.launch({
   executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium',
   args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader'],
@@ -12,9 +13,12 @@ try {
     issues.push(e.message)
     console.error(e)
   })
-  const url = 'https://game.test/OMINUBIS.html'
+  const url = process.env.LOCAL_FILE
+    ? new URL('../release/OMINUBIS.html', import.meta.url).href
+    : 'https://game.test/OMINUBIS.html'
   const body = await readFile('release/OMINUBIS.html')
-  await p.route(url, (route) => route.fulfill({ contentType: 'text/html', body }))
+  if (!process.env.LOCAL_FILE)
+    await p.route(url, (route) => route.fulfill({ contentType: 'text/html', body }))
   p.on('request', (request) => {
     if (request.url() === url) return
     if (/^https?:/.test(request.url())) issues.push(request.url())

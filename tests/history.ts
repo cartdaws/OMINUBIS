@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert'
 import { serialize } from 'node:v8'
-import { defaults, YEAR, type World } from '../src/model'
+import { planetDefaults as defaults, YEAR, type World } from '../src/model'
 import { createWorld, advance } from '../src/sim'
 import { plan, enact } from '../src/divine'
 
@@ -35,9 +35,9 @@ for (const seed of seeds) {
 console.log({ seeds: seeds.length, families, shelters })
 const w = createWorld(defaults)
 const start = performance.now()
-for (let century = 1; century <= 10; century++) {
+for (let century = 1; century <= Number(process.env.CENTURIES || 10); century++) {
   advance(w, 100 * YEAR)
-  check(w, 48)
+  check(w, defaults.population)
   console.log({
     year: century * 100,
     living: w.people.length,

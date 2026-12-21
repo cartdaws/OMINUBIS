@@ -9,10 +9,14 @@ try {
   page.on('pageerror', (error) => console.error(error))
   await page.goto(process.env.GAME_URL || 'http://localhost:3000/')
   await page.waitForSelector('#loading', { state: 'hidden' })
-  for (const mode of ['auto', 'low']) {
-    if (mode === 'low') {
+  for (const mode of ['orbital-auto', 'orbital-low', 'surface-low', 'surface-auto']) {
+    if (mode === 'surface-low') {
+      await page.locator('#camera [data-do=reset]').click()
+      await page.waitForSelector('#labels:not(.orbital)')
+    }
+    if (mode === 'orbital-low' || mode === 'surface-auto') {
       await page.locator('[data-do=settings]').click()
-      await page.locator('[data-do="quality:low"]').click()
+      await page.locator('[data-do="quality:' + (mode === 'orbital-low' ? 'low' : 'auto') + '"]').click()
       await page.keyboard.press('Escape')
     }
     const sample = await page.evaluate(async () => {

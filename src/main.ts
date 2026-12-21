@@ -1,8 +1,20 @@
 import '@fontsource/cinzel/latin-600.css'
 import '@fontsource-variable/inter/index.css'
 import './style.css'
-import { defaults, tile, type Config, type Point, type Selection, type World } from './model'
-import { createWorld, advance } from './sim'
+import { draft, editor, readDesign, previewSpecies, ration, type Draft } from './speciesUI'
+import { design, createSpecies } from './species'
+import { family, tracked } from './lineage'
+import {
+  planetDefaults as defaults,
+  copyWorld,
+  tile,
+  wrap,
+  type Config,
+  type Point,
+  type Selection,
+  type World,
+} from './model'
+import { createWorld, advance, localRainfall } from './sim'
 import { Scene } from './scene'
 import { Sound } from './sound'
 import { hud } from './hud'
@@ -28,6 +40,8 @@ let checkpoints: World[] = [],
   worker: Worker | undefined,
   prevEvent: object | undefined
 let hideLabels = false
+let speciesDraft: Draft | undefined
+let familyId = 0
 const sound = new Sound()
 const panel = $('#panel'),
   backdrop = $('#backdrop')
@@ -70,7 +84,7 @@ function toast(message: string) {
   timer = window.setTimeout(() => (el.hidden = true), 3200)
 }
 function mark() {
-  checkpoints.unshift(structuredClone(w))
+  checkpoints.unshift(copyWorld(w))
   checkpoints.length = Math.min(checkpoints.length, w.config.size > 64 || w.people.length > 500 ? 5 : 10)
 }
 function replace(next: World, reset = true) {
@@ -86,6 +100,10 @@ function replace(next: World, reset = true) {
     scene.overlay = 'none'
   }
   prevEvent = undefined
+  resetLabels()
+  refresh()
+}
+function resetLabels() {
   $('#labels').innerHTML =
     w.villages
       .map(
@@ -93,7 +111,6 @@ function replace(next: World, reset = true) {
           `<button class="pin" data-do="village:${v.id}" id="pin${i}">${icon('House', 14)}${e(v.name)}<span></span></button>`
       )
       .join('') + '<div id="target"></div>'
-  refresh()
 }
 function speedTo(s: number) {
   speed = s
@@ -102,11 +119,14 @@ function speedTo(s: number) {
   refresh()
 }
 function refresh() {
+  if (w.villages.length !== document.querySelectorAll('#labels .pin').length) resetLabels()
+  $('#camera [data-do="globe"]').hidden = !w.config.planet
   $('#worldName').textContent = w.config.name
   const season = Math.floor((w.day % 120) / 30)
+  const rain = scene.inOrbit ? w.raining : localRainfall(w, scene.center.x, scene.center.z)
   const sun = (['Sprout', 'Sun', 'Leaf', 'Snowflake'] as Icon[])[season]
   $('#date').innerHTML =
-    `${icon(w.raining ? 'CloudRain' : sun, 23)}<span>${date(w.day)}<small>${['Spring', 'Summer', 'Autumn', 'Winter'][season]}${w.raining ? ' · Precipitation' : ''}</small></span>`
+    `${icon(rain ? 'CloudRain' : sun, 23)}<span>${date(w.day)}<small>${['Spring', 'Summer', 'Autumn', 'Winter'][season]}${rain ? ' · Precipitation' : ''}</small></span>`
   $('#population').textContent = num(w.people.length)
   $('#food').textContent = num(food(w))
   $('#faith').textContent = (faith(w) > 0 ? '+' : '') + num(faith(w))
@@ -135,6 +155,11 @@ function refresh() {
     const label = $('#pin' + i + ' span')
     if (label) label.textContent = num(w.people.filter((p) => p.village === v.id).length)
   })
+  if (!modal && (page === 'family' || page === 'tracked') && !panel.matches(':active')) {
+    const before = panel.scrollTop
+    panel.innerHTML = page === 'family' ? family(w, familyId) : tracked(w)
+    panel.scrollTop = before
+  }
   if (!modal && ['world', 'inspect'].includes(page) && !panel.matches(':active')) {
     const before = panel.scrollTop
     panel.innerHTML =
@@ -143,18 +168,34 @@ function refresh() {
   }
 }
 function labels() {
+  const orbit = scene.inOrbit
+  const changed = $('#labels').classList.contains('orbital') !== orbit
+  $('#labels').classList.toggle('orbital', orbit)
+  if (changed) refresh()
+  $('#camera [data-do=globe]').classList.toggle('active', orbit)
+  $('#orbitGuide').hidden = !orbit || !!page
+  const used: { x: number; y: number }[] = []
   w.villages.forEach((v, i) => {
     const label = $('#pin' + i)
     const pos = scene.project(v, 1)
-    const y = pos.y - Math.min(166, innerHeight * 0.17) * scene.level
-    label.hidden = hideLabels || !w.people.length || scene.level > 1.72 || y < 65
+    const y = pos.y - (orbit ? 17 : Math.min(166, innerHeight * 0.17) * scene.level)
+    label.hidden =
+      hideLabels ||
+      !pos.visible ||
+      !w.people.length ||
+      scene.level > 1.72 ||
+      y < 75 ||
+      y > innerHeight - 60 ||
+      used.some((u) => Math.abs(u.x - pos.x) < 145 && Math.abs(u.y - y) < 39)
+    if (!label.hidden) used.push({ x: pos.x, y })
     label.style.transform = `translate(${Math.round(pos.x)}px,${Math.round(y)}px) translate(-50%,-100%)`
   })
   const t = $('#target'),
     p = position()
-  t.hidden = !p || page === 'inspect' || modal
+  t.hidden = !p || (!orbit && page === 'inspect') || modal
   if (p && !t.hidden) {
     const pos = scene.project(p, 0.7)
+    t.hidden = !pos.visible
     t.style.transform = `translate(${pos.x}px,${pos.y}px) translate(-50%,-100%)`
   }
 }
@@ -168,6 +209,7 @@ function close(keepText = false) {
   page = ''
   modal = false
   pending = undefined
+  speciesDraft = undefined
   document.body.className = ''
   document.querySelectorAll('#tools button').forEach((b) => b.classList.remove('selected'))
   refresh()
@@ -201,7 +243,13 @@ function show(name: string) {
       open(
         name,
         (name === 'people' ? title('People', 'Users') : title('Chronicle', 'ScrollText')) +
-          `<div class="search">${icon('Search')}<input id="search" placeholder="${name === 'people' ? 'Name, job or personality' : 'Search events'}"></div><div id="results"></div>`
+          (name === 'people'
+            ? '<div class="flex">' +
+              btn('tracked', 'Tracked lives', 'Eye', 'chip') +
+              btn('species', 'Species', 'Dna', 'chip') +
+              '</div>'
+            : '') +
+          `<div class="search">${icon('Search')}<input id="search" placeholder="${name === 'people' ? 'Name, species, job or trait' : 'Search events'}"></div><div id="results"></div>`
       )
       results()
       break
@@ -210,7 +258,18 @@ function show(name: string) {
       open(name, panels.powers(w, name === 'build'))
       break
     case 'genetics':
-      open(name, panels.genetics(w.people.find((p) => p.id === selection.person)), true)
+      open(
+        name,
+        panels.genetics(
+          w,
+          w.people.find((p) => p.id === selection.person)
+        ),
+        true
+      )
+      break
+    case 'species':
+      speciesDraft = draft(w, position() ?? (scene.inOrbit ? w.villages[0] : scene.center))
+      open('species', editor(w, speciesDraft), true)
       break
     case 'time':
       open(name, panels.time(w, checkpoints), true)
@@ -228,10 +287,10 @@ function show(name: string) {
  ${btn('cycle', scene.nightCycle ? 'Keep daylight' : 'Enable day and night', 'Moon', 'line')}
  ${btn('labels', hideLabels ? 'Show village names' : 'Hide village names', 'MapPin', 'line')}
  ${btn('audio', sound.enabled ? 'Mute audio' : 'Enable audio', sound.enabled ? 'Volume2' : 'VolumeX', 'line')}
- <h3>How to play</h3><p>Drag to move. Scroll or pinch to zoom. Right-drag or rotate with two fingers to orbit. Select land, a building or a person to inspect it.</p>
+ <h3>How to play</h3><p>Drag to turn the planet. Select a settlement to visit, or double-click the globe to land. Use G to return to orbit. Scroll or pinch to zoom. Right-drag or rotate with two fingers to orbit. Select land, a building or a person to inspect it.</p>
  <p>Space pauses time. Use 1, 2, 3 for speed, Q and E to orbit, / for commands and Esc to close. Tap the date to travel through time.</p>
  <p>Commands use a local vocabulary. Choose Powers for examples. Save branches from the world name menu.</p>
- ${btn('worlds', 'Worlds & saves', 'Save', 'line')}<small>OMINUBIS · Genesis 0.1</small>`,
+ ${btn('worlds', 'Worlds & saves', 'Save', 'line')}<small>OMINUBIS · Life 0.2</small>`,
         true
       )
       break
@@ -284,11 +343,25 @@ async function catalog() {
   if (page === 'worlds') open('worlds', panels.worlds(saves, w), true)
 }
 function preview(s: string) {
+  if (/^(?:create|design|make|engineer) (?:a )?(?:new )?species[.!]?$/i.test(s.trim())) {
+    input.value = ''
+    show('species')
+    return
+  }
   input.value = s
+  const center = w.config.planet
+    ? { x: wrap(scene.center.x, w.config.size), z: scene.center.z }
+    : scene.center
   const p = plan(
     w,
     s,
-    Object.keys(selection).length ? selection : tile(w, scene.center) ? { point: scene.center } : {}
+    Object.keys(selection).length
+      ? selection
+      : scene.inOrbit && !w.people.length
+        ? { point: { x: w.villages[0].x, z: w.villages[0].z } }
+        : tile(w, center)
+          ? { point: center }
+          : {}
   )
   pending = p
   let content = title(p.title, 'Sparkles') + `<blockquote>${e(s)}</blockquote><p>${e(p.description)}</p>`
@@ -368,6 +441,47 @@ async function act(action: string) {
     case 'speed':
       speedTo(+id)
       break
+    case 'globe':
+      if (!w.config.planet) break
+      following = false
+      close()
+      if (scene.inOrbit && position()) scene.focus(position()!, 1.5)
+      else scene.globe()
+      selection = {}
+      break
+    case 'edit-species':
+      if (speciesDraft) open('species', editor(w, speciesDraft), true)
+      break
+    case 'introduce': {
+      if (!speciesDraft || page !== 'species-preview') break
+      const { kind, count, point } = speciesDraft
+      const first = w.people.length
+      mark()
+      createSpecies(w, kind, count, point)
+      close()
+      await act('person:' + w.people[first].id)
+      toast(kind.name + ' entered the world')
+      break
+    }
+    case 'family':
+      familyId = +id
+      open('family', family(w, +id))
+      break
+    case 'tracked':
+      open('tracked', tracked(w))
+      break
+    case 'track': {
+      const top = panel.scrollTop
+      const ids = new Set(w.tracked)
+      if (ids.has(+id)) ids.delete(+id)
+      else ids.add(+id)
+      w.tracked = [...ids]
+      if (page === 'family') open(page, family(w, +id))
+      else if (page === 'tracked') open(page, tracked(w))
+      else show('inspect')
+      panel.scrollTop = top
+      break
+    }
     case 'reset':
       following = false
       selection = {}
@@ -403,6 +517,7 @@ async function act(action: string) {
     case 'person':
     case 'village':
     case 'building': {
+      if (modal) close()
       pick({ [a]: +id })
       const p = position()
       if (p) scene.focus(p, a === 'person' ? 6 : a === 'building' ? 4 : 1.7)
@@ -448,7 +563,7 @@ async function act(action: string) {
       const target = checkpoints[+id]
       await save(w, w.config.name + ' · Before rewind')
       speed = 0
-      replace(structuredClone(target))
+      replace(copyWorld(target))
       toast('History restored. Original timeline saved.')
       break
     }
@@ -542,13 +657,29 @@ panel.oninput = (ev) => {
   }
   if (t.type === 'range') t.previousElementSibling!.textContent = t.value + t.dataset.unit
   if (t.name === 'population') origins()
+  if (page === 'species' && speciesDraft && t.form) {
+    $('#ration').textContent = ration(readDesign(t.form, speciesDraft.point).kind)
+    $('#speciesError').textContent = ''
+  }
 }
 panel.onsubmit = async (ev) => {
   ev.preventDefault()
+  if (page === 'species' && speciesDraft) {
+    speciesDraft = readDesign($<HTMLFormElement>('#speciesForm'), speciesDraft.point)
+    const { kind, count, point } = speciesDraft
+    const error = design(w, kind, count, point)
+    if (error) {
+      $('#speciesError').textContent = error
+      return
+    }
+    open('species-preview', previewSpecies(w, speciesDraft), true)
+    return
+  }
   if (page !== 'new') return
   const f = new FormData($<HTMLFormElement>('#genesis'))
   const value = (k: string) => Number(f.get(k))
   const config: Config = {
+    planet: true,
     name: String(f.get('name')).trim() || 'Terra',
     seed: String(f.get('seed')).trim() || 'Elysium',
     water: value('water') / 100,
@@ -600,6 +731,7 @@ window.addEventListener('keydown', (ev) => {
     act('pause')
   }
   if ('123'.includes(ev.key)) speedTo([1, 5, 25][+ev.key - 1])
+  if (ev.key.toLowerCase() === 'g') void act('globe')
   if (ev.key === 'q' || ev.key === 'e') scene.orbit(ev.key === 'q' ? -0.5 : 0.5)
 })
 $('#scene').addEventListener('pointerdown', () => (following = false))

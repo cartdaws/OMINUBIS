@@ -1,4 +1,6 @@
-import { clamp, dist, type Point, type World } from './model'
+import { localRainfall } from './sim'
+import { deltaX, gridDistance } from './civ'
+import { clamp, type Point, type World } from './model'
 
 // Procedural score, wind, droplets and settlement bells. Audio has no effect on world randomness.
 export class Sound {
@@ -52,7 +54,8 @@ export class Sound {
     const c = this.ctx
     if (!c || !this.enabled) return
     const local = clamp(zoom / 4)
-    const v = w.villages.find((p) => dist(p, center) < 9)
+    const v = w.villages.find((p) => gridDistance(w, p, center) < 9)
+    const rain = zoom > 0.58 && localRainfall(w, center.x, center.z)
     if (this.event !== w.events[0]) {
       const kind = w.events[0]?.kind
       if (this.event && ['divine', 'birth', 'discovery'].includes(kind))
@@ -61,18 +64,14 @@ export class Sound {
     }
     if (c.currentTime < this.next) return
     this.next = c.currentTime + 1.6
-    this.filter!.frequency.setTargetAtTime(
-      w.raining ? 3600 : 350 + Math.random() * 500,
-      c.currentTime,
-      0.35
-    )
-    this.wind!.gain.setTargetAtTime(w.raining ? 0.16 : 0.045 + local * 0.03, c.currentTime, 0.4)
+    this.filter!.frequency.setTargetAtTime(rain ? 3600 : 350 + Math.random() * 500, c.currentTime, 0.35)
+    this.wind!.gain.setTargetAtTime(rain ? 0.16 : 0.045 + local * 0.03, c.currentTime, 0.4)
     const root = [146.83, 110, 130.81, 98][Math.floor(this.beat / 4) % 4]
     if (this.beat % 4 === 0)
       [1, 1.5, 2, 3].forEach((s, i) =>
         this.tone(root * s, 0.075 - i * 0.012, 10, i * 0.4, (i - 1.5) * 0.3)
       )
-    const pan = v ? clamp((v.x - center.x) / 8, -1, 1) : 0
+    const pan = v ? clamp(deltaX(w, center.x, v.x) / 8, -1, 1) : 0
     this.tone(
       root * [3, 4, 4.5, 6, 8][Math.floor(Math.random() * 5)],
       v ? 0.025 + local * 0.04 : 0.02,
@@ -80,7 +79,7 @@ export class Sound {
       0,
       pan
     )
-    if (local > 0.45 && !w.raining && Math.random() < 0.42) {
+    if (local > 0.45 && !rain && Math.random() < 0.42) {
       const f = 1400 + Math.random() * 500
       this.tone(f, 0.018, 0.15, 0.25, 0.55)
       this.tone(f * 1.2, 0.012, 0.2, 0.38, 0.55)

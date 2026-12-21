@@ -29,6 +29,7 @@ export function hud() {
  <div id="divinity"><form id="command" class="glass">
  <button type="button" data-do="powers" title="Divine powers" aria-label="Divine powers">${icon('Sparkles', 25)}</button><input id="words" placeholder="Speak a divine command…" aria-label="Divine command" maxlength="160" autocomplete="off"><button title="Preview command" aria-label="Preview command" class="gold">${icon('ArrowUp', 21)}</button></form>
  <div id="quick">${command('Make it rain', 'Bring rain', 'CloudRain')}${command('Spawn two humans', 'Create life', 'Users')}${command('Plant a forest here', 'Grow forest', 'TreePine')}${ib('powers', 'More powers', 'Ellipsis', 'chip')}</div></div>
- <div id="camera">${ib('layers', 'Map layers', 'Layers', 'glass', 21)}${ib('reset', 'Return to settlement', 'Compass', 'glass', 22)}<div class="glass">${ib('zoom-in', 'Zoom in', 'Plus', '', 22)}${ib('zoom-out', 'Zoom out', 'Minus', '', 22)}</div></div>
+ <div id="orbitGuide">${icon('Orbit', 17)}<span>Drag to rotate</span><b>·</b><span>Zoom in to explore</span></div>
+ <div id="camera">${ib('globe', 'Toggle planet view (G)', 'Globe', 'glass', 22)}${ib('layers', 'Map layers', 'Layers', 'glass', 21)}${ib('reset', 'Return to settlement', 'Compass', 'glass', 22)}<div class="glass">${ib('zoom-in', 'Zoom in', 'Plus', '', 22)}${ib('zoom-out', 'Zoom out', 'Minus', '', 22)}</div></div>
  <div id="badge" hidden></div>`
 }

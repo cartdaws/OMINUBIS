@@ -1,8 +1,9 @@
-import { YEAR, clamp, dist, hash, log, tile } from './model'
+import { copyWorld } from './model'
+import { YEAR, clamp, hash, log, tile, worldDistance, wrap } from './model'
 import type { Building, Genes, Person, Point, Rule, Selection, World } from './model'
-import { construct } from './civ'
-import { POPULATION_LIMIT, spawn } from './people'
-import { advance } from './sim'
+import { architectSite, construct, gridDistance, nearestVillage, settlement } from './civ'
+import { POPULATION_LIMIT, landing, spawn } from './people'
+import { advance, localTemperature } from './sim'
 
 export const examples = [
   'Make it rain',
@@ -269,11 +270,14 @@ export function plan(w: World, input: string, target: Selection = {}): Plan {
     )
   ) {
     const p = { x: +location[1], z: +location[2] }
-    if (!tile(w, p)) return reject(`Use map coordinates between 0 and ${w.config.size - 1}.`)
+    if (p.x < 0 || p.x >= w.config.size || !tile(w, p))
+      return reject(
+        `Use map coordinates x 0–${w.config.size - 1}, z 0–${w.config.size / (w.config.planet ? 2 : 1) - 1}.`
+      )
     target = { point: p }
     raw = raw.slice(0, location.index) + ' here'
   }
-  const community = raw.match(/ (?:in|at|for|to) ([a-z]+)$/i)
+  const community = raw.match(/ (?:in|at|for|to) ([a-z][a-z0-9 ]*)$/i)
   if (
     community &&
     /^(?:freeze|unfreeze|stop|resume|pause|unpause|restart|thaw|restore|give|grant|supply|send|provide|conjure|build|create|add|spawn|plant|raise|grow) /i.test(
@@ -328,9 +332,9 @@ export function plan(w: World, input: string, target: Selection = {}): Plan {
   const aim = person ?? building ?? target.point ?? selectedVillage ?? w.villages[0]
   if (!aim || !tile(w, aim)) return reject('Select a location on the map first.')
   const point = pointOf(aim)
+  if (w.config.planet) point.x = wrap(point.x, w.config.size)
   const place = `(${point.x}, ${point.z})`
-  const village =
-    selectedVillage ?? w.villages.reduce((a, b) => (dist(a, point) < dist(b, point) ? a : b))
+  const village = selectedVillage ?? nearestVillage(w, point)
   const missing = 'Select a living person on the map first.'
   const direct = raw.match(
     /^(?:tell|teach|say to|speak to|whisper to|message) (?:this |the selected |selected )?(?:person|individual|human|villager|resident|inhabitant|him|her|them)(?:\s*[:,]\s*|\s+)(.+)$/i
@@ -462,10 +466,23 @@ export function plan(w: World, input: string, target: Selection = {}): Plan {
       return reject(
         `Spawn 1 or more people without exceeding the limit of 2,000. There are ${w.people.length} alive.`
       )
+    const site = landing(w, point)
+    if (!site) return reject('Create land before placing inhabitants.')
+    const owner = settlement(w, site)
+    const where =
+      tile(w, point)!.h > 0
+        ? place
+        : `the nearest shore at (${site.x}, ${site.z}), ${Math.ceil(worldDistance(w, point, site))} tiles from ${place}`
+    const action =
+      owner.id === w.nextId ? `found ${owner.name} with independent stores` : `join ${owner.name}`
+    const ground = tile(w, site)!
+    const context = w.config.planet
+      ? ` The landing tile is ${Math.round(localTemperature(w, ground.h, ground.z))}°C with ${Math.floor(ground.food)} forage rations.`
+      : ''
     return issue(
-      { kind: 'spawn', point, count },
+      { kind: 'spawn', point: site, count },
       `Create ${count} human${count === 1 ? '' : 's'}`,
-      `New residents will appear on land near ${place} and join ${village.name}.`
+      `New residents will appear near ${where} and ${action}.${context}`
     )
   }
   const gift = s.match(
@@ -497,13 +514,16 @@ export function plan(w: World, input: string, target: Selection = {}): Plan {
       )
     }
     const kind = (noun[0].toUpperCase() + noun.slice(1)) as Building['kind']
-    const site = construct(structuredClone(w), kind, point)
+    const site = architectSite(w, kind, point)
     if (!site) return reject('No suitable building site here. Select open land and try again.')
-    const owner = w.villages.find((v) => v.id === site.village)
+    const action =
+      site.owner.id === w.nextId
+        ? `found ${site.owner.name}, an uninhabited outpost with independent stores`
+        : `add it to ${site.owner.name}`
     return issue(
       { kind: 'architect', point, building: kind },
       `Build a ${noun}`,
-      `Complete a ${noun} at (${site.x}, ${site.z}) for ${owner?.name ?? village.name}, without local labor.`
+      `Complete a ${noun} at (${site.lot.x}, ${site.lot.z}) without local labor and ${action}.`
     )
   }
 
@@ -652,7 +672,7 @@ export function plan(w: World, input: string, target: Selection = {}): Plan {
   }
   if (/species|underwater|gills/.test(s))
     return reject(
-      'New anatomy and species are not supported yet. You can edit traits such as lifespan, fertility or metabolism.'
+      'Choose Species to design a new population. Underwater survival and custom organs are unavailable.'
     )
   if (/money|forget|memor/.test(s))
     return reject(
@@ -667,14 +687,21 @@ export function plan(w: World, input: string, target: Selection = {}): Plan {
 
 function affected(w: World, p: Point, kind: 'forest' | 'mountain') {
   const roads = new Set(w.villages.flatMap((v) => v.roads.map((q) => q.x + w.config.size * q.z)))
-  return w.tiles.filter(
-    (t) =>
-      dist(t, p) <= 3.5 &&
-      !t.river &&
-      (kind === 'mountain' ? t.h < 25 : t.h > 1 && t.h < 10 && t.trees < 3) &&
-      !roads.has(t.x + w.config.size * t.z) &&
-      !w.buildings.some((b) => dist(t, b) < 1.6)
-  )
+  const sites = []
+  for (let dz = -3; dz <= 3; dz++)
+    for (let dx = -3; dx <= 3; dx++) {
+      if (dx * dx + dz * dz > 3.5 ** 2) continue
+      const t = tile(w, { x: p.x + dx, z: p.z + dz })
+      if (
+        t &&
+        !t.river &&
+        (kind === 'mountain' ? t.h < 25 : t.h > 1 && t.h < 10 && t.trees < 3) &&
+        !roads.has(t.x + w.config.size * t.z) &&
+        !w.buildings.some((b) => gridDistance(w, t, b) < 1.6)
+      )
+        sites.push(t)
+    }
+  return sites
 }
 
 /** Attitudes follow individual traits, not a universal morality score. */
@@ -736,7 +763,7 @@ export function enact(w: World, plan: Plan): void {
       for (const t of affected(w, op.point, op.kind)) {
         if (op.kind === 'forest') t.trees = 3
         else {
-          t.h = Math.min(25, Math.max(0, t.h) + Math.ceil(9 - 2.35 * dist(t, op.point)))
+          t.h = Math.min(25, Math.max(0, t.h) + Math.ceil(9 - 2.35 * gridDistance(w, t, op.point)))
           t.food = t.trees = 0
           t.fertility = 0.16
           t.moisture = 0.3
@@ -798,7 +825,7 @@ export function enact(w: World, plan: Plan): void {
   const event = person && op.kind !== 'speech' ? `${plan.title} • ${person.name}` : plan.title
   for (const p of recipients) {
     if (p.frozen || w.villages.find((v) => v.id === p.village)?.frozen) continue
-    if ('point' in op && dist(op.point, p) > 10) continue
+    if ('point' in op && worldDistance(w, point ?? op.point, p) > 10) continue
     witness(w, p, op, event)
   }
   const detail =
@@ -814,9 +841,9 @@ export function enact(w: World, plan: Plan): void {
 
 /** Same initial state and random stream. Both paths execute real ticks and may diverge. */
 export function forecast(w: World, p: Plan): { days: number; baseline: World; changed: World } {
-  const changed = structuredClone(w)
+  const changed = copyWorld(w)
   enact(changed, p)
-  const baseline = structuredClone(w)
+  const baseline = copyWorld(w)
   const days = changed.people.length > 600 ? 7 : 30
   advance(baseline, days)
   advance(changed, days)

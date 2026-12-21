@@ -5,17 +5,26 @@ import type { World } from './model'
 // A pair of chamfer passes is linear in the map area, irrespective of shoreline length.
 function shore(w: World) {
   const n = (w.config.size + 40) * 4
-  const d = new Uint8Array(n * n).fill(255)
+  const rows = (w.config.planet ? w.config.size / 2 + 40 : w.config.size + 40) * 4
+  const d = new Uint8Array(n * rows).fill(255)
   for (const t of w.tiles) {
     if (t.h < 1) continue
     for (let j = 0; j < 4; j++)
       for (let i = 0; i < 4; i++) d[((t.z + 20) * 4 + j) * n + (t.x + 20) * 4 + i] = 0
   }
-  for (let i = n + 1; i < n * n - n - 1; i++)
+  // Give the distance transform neighboring land on both sides of the date line.
+  // The fragment shader wraps only longitude, keeping latitude clamped.
+  if (w.config.planet)
+    for (let j = 80; j < rows - 80; j++) {
+      const start = j * n
+      d.copyWithin(start, start + n - 160, start + n - 80)
+      d.copyWithin(start + n - 80, start + 80, start + 160)
+    }
+  for (let i = n + 1; i < n * rows - n - 1; i++)
     d[i] = Math.min(d[i], d[i - 1] + 3, d[i - n] + 3, d[i - n - 1] + 4, d[i - n + 1] + 4)
-  for (let i = n * n - n - 2; i > n; i--)
+  for (let i = n * rows - n - 2; i > n; i--)
     d[i] = Math.min(d[i], d[i + 1] + 3, d[i + n] + 3, d[i + n + 1] + 4, d[i + n - 1] + 4)
-  const tex = new T.DataTexture(d, n, n, T.RedFormat)
+  const tex = new T.DataTexture(d, n, rows, T.RedFormat)
   tex.minFilter = tex.magFilter = T.LinearFilter
   tex.needsUpdate = true
   return tex
@@ -32,7 +41,8 @@ void main(){
 const fragmentShader = `
 varying vec2 world;
 uniform sampler2D shore;
-uniform float span;
+uniform vec2 span;
+uniform float circumference;
 uniform float time;
 uniform float sun;
 uniform vec2 dir;
@@ -48,7 +58,9 @@ float noise(vec2 p){
 }
 void main(){
     vec2 p=floor(world*11.)/11.;
-    float d=texture2D(shore,(p+20.5)/span).r*21.25;
+    vec2 address=p+20.5;
+    if(circumference>0.) address.x=mod(p.x+.5,circumference)+20.;
+    float d=texture2D(shore,address/span).r*21.25;
     vec2 uv=vec2(dot(world,vec2(dir.y,-dir.x)),dot(world,dir));
     float m=noise(p*.61) + .32*noise(p*2.7);
     float depth=d+.8*(m-.5)+2.4*noise(p*.21)*smoothstep(1.,8.,d);
@@ -59,6 +71,12 @@ void main(){
     vec3 water=mix(sand,shallow,smoothstep(.15,1.85,depth));
     water=mix(water,blue,smoothstep(1.5,6.,depth));
     water=mix(water,deep,smoothstep(4.,16.,depth));
+    if(circumference>0.){
+      float pole=abs(4.*(p.y+.5)/circumference-1.);
+      water=mix(water,vec3(.30,.61,.78),.58*smoothstep(.66,.92,pole));
+      float ice=smoothstep(.955,.965,pole+.073*(noise(floor(p*.9)*.27)-.5));
+      water=mix(water,vec3(.80,.94,.98),ice);
+    }
     water+=vec3(.017,.066,.065)*(m+noise(p*.142)-1.2);
     float foam=d+.12*sin(3.0*m+time*1.52)+.13*sin(dot(p,vec2(.7,1.2))+time);
     float crest=1.-smoothstep(.16,.29,foam);
@@ -74,7 +92,8 @@ void main(){
 export class Sea {
   private uniforms = {
     shore: { value: null as T.DataTexture | null },
-    span: { value: 0 },
+    span: { value: new T.Vector2() },
+    circumference: { value: 0 },
     time: { value: 0 },
     dir: { value: new T.Vector2() },
     sun: { value: 1 },
@@ -92,7 +111,10 @@ export class Sea {
       if (this.map !== w || !this.mask || w.tiles.some((t, i) => Number(t.h > 0) !== this.mask![i])) {
         u.shore.value?.dispose()
         u.shore.value = shore(w)
-        u.span.value = w.config.size + 40
+        const n = w.config.size
+        u.span.value.set(n + 40, (w.config.planet ? n / 2 : n) + 40)
+        u.circumference.value = w.config.planet ? n : 0
+        this.mesh.position.set(w.config.planet ? n / 2 : 0, 0, w.config.planet ? n / 4 : 0)
         this.mask = Uint8Array.from(w.tiles, (t) => Number(t.h > 0))
       }
       this.map = w

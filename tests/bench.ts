@@ -1,7 +1,7 @@
 // node --import tsx tests/bench.ts
 import { cpus } from 'node:os'
 import { serialize } from 'node:v8'
-import { YEAR, defaults } from '../src/model'
+import { YEAR, planetDefaults as defaults } from '../src/model'
 import { createWorld, advance } from '../src/sim'
 import { strict as assert } from 'node:assert'
 
@@ -14,13 +14,13 @@ const results = []
 for (const [population, years, size = defaults.size] of [
   [0, 1],
   [2, 1],
-  [48, 1],
+  [144, 1],
   [500, 1],
   [1000, 1],
   [2000, 1],
-  [2000, 1, 96],
+  [2000, 1, 512],
   [2, 100],
-  [48, 100],
+  [144, 100],
 ]) {
   const start = performance.now()
   const w = createWorld({ ...defaults, size, population, start: population <= 2 ? 'wild' : 'village' })

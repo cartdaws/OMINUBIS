@@ -1,0 +1,112 @@
+import assert from 'node:assert/strict'
+import { chromium } from 'playwright-core'
+import { mkdir } from 'node:fs/promises'
+
+await mkdir('screenshots', { recursive: true })
+const browser = await chromium.launch({
+  executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium',
+  args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader'],
+})
+try {
+  const page = await browser.newPage({ viewport: { width: 1180, height: 820 }, hasTouch: true })
+  const errors = []
+  page.on('pageerror', (err) => {
+    errors.push(err.message)
+    console.error(err)
+  })
+  page.setDefaultTimeout(50000)
+  await page.goto(process.env.GAME_URL || 'http://localhost:3000/')
+  await page.waitForSelector('#loading', { state: 'hidden' })
+  await page.keyboard.press('Space')
+  const click = async (key) =>
+    page
+      .locator('[data-do="' + key + '"]:visible')
+      .first()
+      .click()
+  const text = async (selector) => page.locator(selector).first().innerText()
+  const close = async () => page.keyboard.press('Escape')
+  const snap = async (name) => {
+    await page.screenshot({ path: 'screenshots/' + name + '.jpg', quality: 92 })
+    console.log(name)
+  }
+  const command = async (s) => {
+    await page.locator('#words').fill(s)
+    await page.locator('#words').press('Enter')
+  }
+  const settle = async () =>
+    page.evaluate(async () => {
+      for (let i = 0; i < 10; i++) await new Promise((r) => requestAnimationFrame(r))
+    })
+  await command('Create a new species')
+  const name = page.locator('[name=speciesName]')
+  await name.fill('Human')
+  await page.locator('#speciesForm .gold').click()
+  assert.match(await text('#speciesError'), /already exists/)
+  await name.fill('Nerine')
+  await page.locator('[name=sleep]').press('Home')
+  await page.locator('[name=speed]').press('End')
+  await page.locator('[name=comfort]').press('Home')
+  assert.match(await text('#ration'), /151%/)
+  await snap('species')
+  await page.locator('#speciesForm .gold').click()
+  assert.match(await text('#panel'), /Living after 30 days/)
+  await click('edit-species')
+  assert.equal(await name.inputValue(), 'Nerine')
+  assert.equal(await page.locator('[name=sleep]').inputValue(), '0')
+  await page.locator('#speciesForm .gold').click()
+  await click('introduce')
+  assert.equal(await text('#population'), '146')
+  assert.match(await text('#panel'), /Nerine/)
+  await page.waitForSelector('#labels:not(.orbital)')
+  await settle()
+  await snap('founder')
+  await page.locator('#panel [data-do^="track:"]').first().click()
+  await close()
+  await click('worlds')
+  await click('save')
+  await page.waitForSelector('#panel [data-do^="load:"]')
+  await close()
+  await click('time')
+  await click('skip:120')
+  await page.waitForSelector('#panel', { state: 'hidden' })
+  await click('worlds')
+  await page.locator('#panel [data-do^="load:"]').first().click()
+  await page.waitForSelector('#panel', { state: 'hidden' })
+  await click('people')
+  await page.locator('#search').fill('Nerine')
+  assert.equal(await page.locator('#results .line').count(), 2)
+  await click('tracked')
+  await page.locator('.kin-tracked [data-do^="person:"]').first().click()
+  assert.match(await text('#panel'), /Nerine/)
+  console.log('Species preview, search, save, restore and tracking passed')
+  await close()
+  await page.waitForSelector('#labels:not(.orbital)')
+  await page.keyboard.press('g')
+  await settle()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await settle()
+  const pin = page.locator('#pin0')
+  await pin.waitFor({ state: 'visible' })
+  const before = (await pin.boundingBox()).x
+  await page.mouse.move(190, 425)
+  await page.mouse.down()
+  await page.mouse.move(245, 450, { steps: 3 })
+  await page.mouse.up()
+  await settle()
+  assert.ok(Math.abs((await pin.boundingBox()).x - before) > 20)
+  await pin.tap()
+  await page.waitForSelector('#labels:not(.orbital)')
+  await close()
+  await page.locator('[data-do=globe]').tap()
+  await page.waitForSelector('#labels.orbital')
+  await page.locator('[data-do=people]').first().tap()
+  await page.locator('[data-do=species]').tap()
+  await page.waitForSelector('#speciesForm')
+  assert.ok(await page.locator('#panel').evaluate((node) => node.scrollWidth <= node.clientWidth + 2))
+  await snap('mobile-species')
+  await close()
+  assert.deepEqual(errors, [])
+  console.log('Orbit, touch landing, globe return and phone species layout passed')
+} finally {
+  await browser.close()
+}

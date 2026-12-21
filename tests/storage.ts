@@ -15,6 +15,7 @@ const output = await build({
         storage: 'src/storage.ts',
         sim: 'src/sim.ts',
         model: 'src/model.ts',
+        species: 'src/species.ts',
         worker: 'src/worker.ts',
       },
       formats: ['es'],
@@ -99,6 +100,31 @@ try {
     absent: true,
     entries: 1,
   })
+  const planetary = await page.evaluate(async () => {
+    const { save, load } = await import('/storage.js')
+    const { planetDefaults } = await import('/model.js')
+    const { createWorld, advance } = await import('/sim.js')
+    const { createSpecies, human } = await import('/species.js')
+    const w = createWorld({ ...planetDefaults, population: 2, start: 'wild' })
+    createSpecies(w, { ...human, name: 'Lumen', color: '#8acdde', comfort: 2 }, 4, w.villages[0])
+    w.tracked = [w.people[3].id]
+    advance(w, 64)
+    const key = await save(w, 'Living globe')
+    const saved = await load(key)
+    const worker = new Worker('/worker.js', { type: 'module' })
+    const future = await new Promise((resolve, reject) => {
+      worker.onmessage = ({ data }) => {
+        if (data.w) resolve(data.w)
+      }
+      worker.onerror = (e) => reject(new Error(e.message))
+      worker.postMessage({ w: saved, days: 240 })
+    })
+    worker.terminate()
+    advance(w, 240)
+    return JSON.stringify(future) === JSON.stringify(w)
+  })
+  assert.equal(planetary, true)
+  console.log('Planet, custom species, pinned identity and 240-day worker replay passed.')
   console.log(
     'IndexedDB save, reload, fork, overwrite, list, delete, missing-key and 480-day worker replay passed.'
   )

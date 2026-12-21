@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { clamp } from './model'
+import { clamp, type Point } from './model'
 
 const cube = new T.BoxGeometry()
 const cloudMaterial = new T.MeshLambertMaterial()
@@ -57,31 +57,46 @@ export class Sky {
     this.group.add(this.flock)
     for (let i = 0; i < 18; i++) this.flock.setColorAt(i, new T.Color(i % 3 === 0 ? 0x404257 : 0xfff9dc))
   }
-  update(n: number, clock: number, zoom: number, camera: T.OrthographicCamera) {
-    const c = n / 2
+  update(n: number, clock: number, zoom: number, camera: T.OrthographicCamera, center?: Point) {
+    // Repeat the cloud and flight bands across the region as the camera moves.
+    // Keep them in world space to preserve parallax when dragging or turning.
+    // Fit a whole number of repeats around the equator so the clouds also
+    // stay continuous when the camera wraps to the other side of the map.
+    const repeat = n / Math.max(1, Math.round(n / 96))
+    const cx = center?.x ?? n / 2
+    const cz = center?.z ?? n / 2
+    const nearest = (value: number, to: number) =>
+      center ? value + repeat * Math.round((to - value) / repeat) : value
+    const originX = n / 2
+    const originZ = center ? n / 4 : n / 2
     const a = Math.PI / 6 + clock * 0.005
-    const scale = 0.66 + n / 192
+    const scale = center ? 1 : 0.66 + n / 192
     const cos = Math.cos(a) * scale,
       sin = Math.sin(a) * scale
     const p = new T.Vector3()
     this.banks.forEach(({ mesh, u, v }, i) => {
       mesh.position.set(
-        c + cos * u + sin * v,
-        5.7 + Math.sin(clock * 0.16 + i * 2.1) * 0.39,
-        c - sin * u + cos * v
+        nearest(originX + cos * u + sin * v, cx),
+        (center ? 9.1 : 5.7) + Math.sin(clock * 0.16 + i * 2.1) * 0.39,
+        nearest(originZ - sin * u + cos * v, cz)
       )
       p.copy(mesh.position).project(camera)
       const f = clamp((Math.max(Math.abs(p.x), Math.abs(p.y)) - 0.46) * 3.8)
-      const s = f * clamp(2.15 - zoom) * (0.89 + Math.cos(i * 3.7) * 0.31)
+      const fade = center
+        ? clamp(
+            (repeat * 0.5 - Math.max(Math.abs(mesh.position.x - cx), Math.abs(mesh.position.z - cz))) / 4
+          )
+        : 1
+      const s = fade * f * clamp(2.15 - zoom) * (0.89 + Math.cos(i * 3.7) * 0.31)
       mesh.visible = s > 0.09
       mesh.scale.set(s, s * 0.96, s * 0.98)
     })
     for (let i = 0; i < 6; i++) {
       const t = clock * 0.123 + i * 0.087 + (i > 2 ? 2.77 : 0)
       const r = scale * (20 + (i % 3) * 1.31)
-      const x = c + r * Math.sin(t),
-        z = c + r * Math.cos(t)
-      const y = 5.35 + Math.sin(clock * 0.93 + i * 1.7) * 0.46
+      const x = nearest(originX + r * Math.sin(t), cx),
+        z = nearest(originZ + r * Math.cos(t), cz)
+      const y = (center ? 8.35 : 5.35) + Math.sin(clock * 0.93 + i * 1.7) * 0.46
       this.flock.setMatrixAt(
         i * 3,
         transform

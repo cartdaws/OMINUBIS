@@ -3,7 +3,8 @@ import {
   clamp,
   random,
   tile,
-  dist,
+  wrap,
+  worldDistance,
   log,
   type World,
   type Person,
@@ -13,6 +14,18 @@ import {
   type Building,
 } from './model'
 import { localTemperature } from './sim'
+import { adaptations } from './species'
+import {
+  affinity,
+  beginLife,
+  bondFamily,
+  practice,
+  preferredRole,
+  receiveNews,
+  remember,
+  socialCircle,
+} from './life'
+import { deltaX, establish, gridDistance, settlement } from './civ'
 
 export const POPULATION_LIMIT = 2000
 const adulthood = 18 * YEAR
@@ -30,11 +43,6 @@ const traits = ['Devout', 'Skeptical', 'Curious', 'Bold', 'Gentle', 'Industrious
 const pick = <T>(w: World, a: T[]) => a[Math.floor(random(w) * a.length)]
 const position = (p: Point) => ({ x: p.x, z: p.z })
 const family = (p: Person) => p.name.split(' ').at(-1)!
-function remember(w: World, p: Person, text: string) {
-  p.memories.unshift('Year ' + (1 + Math.floor(w.day / YEAR)) + ' · ' + text)
-  if (p.memories.length > 12) p.memories.pop()
-}
-
 /** A quantitative trait model. Alleles are approximated by a midpoint and bounded variation. */
 function genetics(w: World, mother?: Genes, father?: Genes): Genes {
   const value = (key: keyof Genes) => {
@@ -91,6 +99,8 @@ function make(
     memories: [],
     genes: genetics(w, mother?.genes, co?.genes),
   }
+  if (mother?.species) p.species = mother.species
+  if (w.config.planet) p.life = beginLife(w, p)
   remember(
     w,
     p,
@@ -106,33 +116,44 @@ function nearby(w: World, center: Point, radius: number): Point {
       x: center.x + (random(w) - 0.5) * radius * 2,
       z: center.z + (random(w) - 0.5) * radius * 2,
     }
+    if (w.config.planet) at.x = wrap(at.x, w.config.size)
     if ((tile(w, at)?.h ?? 0) > 0) return at
   }
   return position(center)
 }
 
-/** Village assignment is round-robin for genesis, nearest to the cursor for interventions. */
-export function spawn(w: World, count: number, point?: Point) {
+/** Redirect a water target to its nearest shore. The preview uses this exact landing. */
+export function landing(w: World, point: Point): Point | undefined {
+  if ((tile(w, point)?.h ?? 0) > 0)
+    return w.config.planet ? { x: wrap(point.x, w.config.size), z: point.z } : point
+  let best = Infinity,
+    center: Point | undefined
+  for (const t of w.tiles) {
+    if (t.h <= 0 || Math.abs(t.z - point.z) >= best) continue
+    const d = worldDistance(w, t, point)
+    if (d < best) {
+      center = position(t)
+      best = d
+    }
+  }
+  return center
+}
+
+/** Round-robin genesis, then local membership or an independent camp on distant land. */
+export function spawn(w: World, count: number, point?: Point, species = 0) {
   const total = Math.min(Math.floor(count), POPULATION_LIMIT - w.people.length)
   if (total <= 0) return
-  let center = point
-  if (point && (tile(w, point)?.h ?? 0) < 1) {
-    center = undefined
-    let best = Infinity
-    for (const t of w.tiles)
-      if (t.h > 0 && dist(t, point) < best) {
-        center = t
-        best = dist(t, point)
-      }
-    if (!center) return
-  }
-  const villages = center
-    ? [w.villages.reduce((a, b) => (dist(a, center!) < dist(b, center!) ? a : b))]
-    : w.villages
+  const center = point && landing(w, point)
+  if (point && !center) return
+  const villages = center ? [settlement(w, center)] : w.villages
+  if (center) establish(w, villages[0])
   const obstacles = footprints(w)
   const initial = !point && w.day === 0 && !w.people.length
   const balance = villages.map((v) =>
-    w.people.reduce((n, p) => n + (p.village === v.id ? (p.sex === 'F' ? 1 : -1) : 0), 0)
+    w.people.reduce(
+      (n, p) => n + (p.village === v.id && (p.species ?? 0) === species ? (p.sex === 'F' ? 1 : -1) : 0),
+      0
+    )
   )
   for (let i = 0; i < total; i++) {
     const j = i % villages.length,
@@ -148,9 +169,12 @@ export function spawn(w: World, count: number, point?: Point) {
         ? 6 + random(w) * 51
         : 18 + random(w) * 8
     const p = make(w, v, at, sex, Math.floor(YEAR * years))
+    if (species) p.species = species
     displace(w, p, obstacles, false)
     if (p.age >= workAge && initial && w.config.start === 'village')
       p.job = pick(w, ['Forager', 'Builder', 'Farmer', 'Woodcutter'])
+    if (p.life && p.age >= workAge)
+      p.life.skills[p.job] = clamp((p.age - workAge) / (50 * YEAR), 0, 0.65)
   }
 }
 
@@ -162,22 +186,29 @@ function footprints(w: World) {
     if (b.kind === 'Farm') continue
     for (let dz = -1; dz <= 1; ++dz)
       for (let dx = -1; dx <= 1; ++dx) {
-        index.set((b.z + dz) * w.config.size + b.x + dx, b)
+        index.set(
+          (b.z + dz) * w.config.size + (w.config.planet ? wrap(b.x + dx, w.config.size) : b.x + dx),
+          b
+        )
       }
   }
   return index
 }
 
 function displace(w: World, p: Person, obstacles: Map<number, Building>, walking: boolean) {
-  const b = obstacles.get(Math.round(p.z) * w.config.size + Math.round(p.x))
+  const x = Math.round(p.x)
+  const b = obstacles.get(
+    Math.round(p.z) * w.config.size + (w.config.planet ? wrap(x, w.config.size) : x)
+  )
   if (!b) return
-  const dx = p.x - b.x,
+  const dx = deltaX(w, b.x, p.x),
     dz = p.z - b.z
   const radius = b.kind === 'Temple' ? 1.26 : b.kind === 'Well' ? 0.61 : 1.06
   if (dx * dx + dz * dz >= radius * radius) return
   // Slide around the wall, with a stable choice of side for each walker.
   const angle = Math.atan2(dz, dx) + (walking ? (p.id % 2 ? 0.46 : -0.46) : 0)
   p.x = b.x + radius * Math.cos(angle)
+  if (w.config.planet) p.x = wrap(p.x, w.config.size)
   p.z = b.z + radius * Math.sin(angle)
 }
 
@@ -228,6 +259,17 @@ function community(w: World, v: Village): Community {
 function profession(w: World, c: Community, p: Person) {
   if (p.age < workAge) return 'Child'
   if (p.prophet) return 'Prophet'
+  if (p.life) {
+    const jobs = ['Forager', 'Woodcutter']
+    if (c.fields) jobs.push('Farmer')
+    if (c.housing < c.residents.length || c.buildings.some((b) => b.progress < 1)) jobs.push('Builder')
+    if (c.herbalism) jobs.push('Healer')
+    if (p.faith > 0 && c.buildings.some((b) => b.kind === 'Temple' && b.progress >= 1))
+      jobs.push('Priest')
+    if (c.buildings.some((b) => b.kind === 'Workshop' && b.progress >= 1)) jobs.push('Artisan')
+    if (c.foodDays < 2) return 'Forager'
+    return preferredRole(p, jobs, pick(w, jobs))
+  }
   if (p.trait === 'Devout' && c.buildings.some((b) => b.kind === 'Temple' && b.progress >= 1))
     return 'Priest'
   if (p.trait === 'Gentle' && c.herbalism) return 'Healer'
@@ -242,7 +284,7 @@ function profession(w: World, c: Community, p: Person) {
 function seek(w: World, c: Community, p: Person, gather: boolean) {
   if (gather) {
     // Sample local patches, away from depleted cells. Always draw food from actual land.
-    const center = dist(p, c.v) > 12 ? c.v : p
+    const center = gridDistance(w, p, c.v) > 12 ? c.v : p
     let t = tile(w, center)!
     for (let i = 0; i < 5; i++) {
       const q = tile(w, nearby(w, center, 4))!
@@ -266,12 +308,23 @@ function seek(w: World, c: Community, p: Person, gather: boolean) {
   return nearby(w, c.v, p.age < workAge ? 3 : 7)
 }
 
-function work(w: World, c: Community, p: Person, obstacles: Map<number, Building>) {
+function work(
+  w: World,
+  c: Community,
+  p: Person,
+  obstacles: Map<number, Building>,
+  body: ReturnType<typeof adaptations>
+) {
   displace(w, p, obstacles, false)
   const adult = p.age >= workAge
-  if (p.age === workAge || p.prophet || (adult && ((p.id + w.day) % 30 === 0 || p.job === 'Child')))
-    p.job = profession(w, c, p)
-  if (p.energy < 15 && !(w.noSleep || p.noSleep)) {
+  if (p.age === workAge || p.prophet || (adult && ((p.id + w.day) % 30 === 0 || p.job === 'Child'))) {
+    const role = profession(w, c, p)
+    if (p.life && p.job !== role && role === p.life.preference)
+      remember(w, p, 'I found my calling as a ' + role.toLowerCase() + '.')
+    p.job = role
+  }
+  const sleepless = w.noSleep || p.noSleep || !body.energy
+  if (p.energy < 15 && !sleepless) {
     p.action = 'Sleeping'
     p.energy = Math.min(100, p.energy + 80)
     return
@@ -294,20 +347,28 @@ function work(w: World, c: Community, p: Person, obstacles: Map<number, Building
                 : p.job === 'Artisan'
                   ? 'Crafting'
                   : 'Exploring'
-  if (!p.target || dist(p, p.target) < 0.5 || p.action !== nextAction) p.target = seek(w, c, p, gather)
+  if (!p.target || gridDistance(w, p, p.target) < 0.5 || p.action !== nextAction)
+    p.target = seek(w, c, p, gather)
   p.action = nextAction
-  const length = dist(p, p.target)
+  const length = gridDistance(w, p, p.target)
   if (length > 0) {
-    const scale = Math.min(1, ((adult ? 0.76 : 0.48) * clamp(p.genes.strength, 0.7, 1.35)) / length)
-    const next = { x: p.x + (p.target.x - p.x) * scale, z: p.z + (p.target.z - p.z) * scale }
+    const scale = Math.min(
+      1,
+      ((adult ? 0.76 : 0.48) * body.speed * clamp(p.genes.strength, 0.7, 1.35)) / length
+    )
+    const next = { x: p.x + deltaX(w, p.x, p.target.x) * scale, z: p.z + (p.target.z - p.z) * scale }
+    if (w.config.planet) next.x = wrap(next.x, w.config.size)
     if ((tile(w, next)?.h ?? 0) > 0) Object.assign(p, next)
     else p.target = undefined
   }
   displace(w, p, obstacles, true)
-  p.energy = w.noSleep || p.noSleep ? 100 : Math.max(0, p.energy - 13 - (gather ? 2 : 0))
+  p.energy = sleepless ? 100 : Math.max(0, p.energy - (13 + (gather ? 2 : 0)) * body.energy)
   if (!adult) return
 
+  const skill = practice(w, p, gather ? 'Forager' : p.job)
   const vigor =
+    (p.life?.grief ? 0.87 : 1) *
+    (1 + 0.22 * skill) *
     clamp(p.health / 80, 0.15, 1) *
     clamp(p.genes.strength, 0.1, 3) *
     (p.trait === 'Industrious' ? 1.12 : 1)
@@ -334,7 +395,7 @@ function appetite(w: World, p: Person) {
 }
 
 function physiology(w: World, c: Community, p: Person, ration: number) {
-  const temp = localTemperature(w, tile(w, p)?.h)
+  const temp = localTemperature(w, tile(w, p)?.h, p.z) - adaptations(w, p).comfort
   const shelter = clamp(c.housing / c.residents.length)
   const stress = Math.max(0, -temp - 3 - shelter * 10, temp - 39 - shelter * 4)
   const required = appetite(w, p)
@@ -391,6 +452,9 @@ function death(w: World, p: Person, cause: string, ids: Map<number, Person>) {
   w.dead[p.id] = { name: p.name, parents: p.parents, day: w.day }
   if (w.afterlife) w.souls.push(p)
   log(w, 'death', p.name + ' died of ' + cause + ' at ' + Math.floor(p.age / YEAR) + '.', p, p.id)
+  // Planet residents receive news together after physiology. Frozen people
+  // wait until their clocks resume before learning of losses.
+  if (p.life) return
   for (const id of p.partner ? [...p.parents, p.partner] : p.parents) {
     const relative = ids.get(id)
     if (!relative || !relative.health || relative.frozen) continue
@@ -412,6 +476,11 @@ function closeKin(a: Person, b: Person) {
 function birth(w: World, v: Village, m: Person, ids: Map<number, Person>) {
   const father = m.coParent && ids.get(m.coParent.id)
   const baby = make(w, v, m, random(w) < 0.5 ? 'F' : 'M', 0, m)
+  if (baby.life) {
+    bondFamily(w, m, baby, true)
+    if (father?.health && !father.frozen) bondFamily(w, father, baby, true)
+    if (!adaptations(w, baby).energy) baby.energy = 100
+  }
   w.births++
   log(w, 'birth', m.name + ' welcomed ' + baby.name + '.', baby, baby.id)
   remember(w, m, 'Gave birth to ' + baby.name + '.')
@@ -425,7 +494,15 @@ function birth(w: World, v: Village, m: Person, ids: Map<number, Person>) {
 // Bounded contact sampling. Nearby people can influence one another without
 // requiring a pairwise all-to-all distance table or a language model.
 function conversation(w: World, p: Person, q: Person | undefined) {
-  if (!q || p === q || !q.health || q.frozen || q.hunger > 55 || q.age < 6 * YEAR || dist(p, q) > 2.5)
+  if (
+    !q ||
+    p === q ||
+    !q.health ||
+    q.frozen ||
+    q.hunger > 55 ||
+    q.age < 6 * YEAR ||
+    gridDistance(w, p, q) > 2.5
+  )
     return
   if (
     p.action === 'Sleeping' ||
@@ -450,7 +527,17 @@ function conversation(w: World, p: Person, q: Person | undefined) {
 function social(w: World, c: Community, ids: Map<number, Person>) {
   const residents = c.residents
   const able = (p: Person) => !p.frozen && p.health > 55 && p.hunger < 40 && p.age >= adulthood
-  const singles = residents.filter((p) => p.sex === 'M' && !p.partner && able(p))
+  const visit = w.config.planet ? socialCircle(w, residents, ids) : undefined
+  const candidates = new Map<number, Person[]>()
+  const sizes = new Map<number, number>()
+  for (const p of residents) {
+    const species = p.species ?? 0
+    sizes.set(species, (sizes.get(species) ?? 0) + 1)
+    if (p.sex !== 'M' || p.partner || !able(p)) continue
+    const group = candidates.get(species)
+    if (group) group.push(p)
+    else candidates.set(species, [p])
+  }
   for (const p of residents) {
     if (p.frozen || !p.health) continue
     if (p.pregnant && p.pregnant <= w.day && w.people.length < POPULATION_LIMIT) {
@@ -469,20 +556,26 @@ function social(w: World, c: Community, ids: Map<number, Person>) {
         )
       }
     }
-    if ((w.day + p.id) % 5 === 0 && p.age >= 6 * YEAR && p.hunger <= 55) {
+    if (visit) visit(p)
+    else if ((w.day + p.id) % 5 === 0 && p.age >= 6 * YEAR && p.hunger <= 55) {
       const companion = p.partner ? ids.get(p.partner) : residents[(w.day + p.id) % residents.length]
       conversation(w, p, companion)
     }
     if (p.sex !== 'F' || !able(p) || p.pregnant) continue
-    if (!p.partner && singles.length && random(w) < (residents.length < 5 ? 0.3 : 0.058)) {
+    const species = p.species ?? 0
+    const singles = candidates.get(species)
+    const lineage = sizes.get(species)!
+    if (!p.partner && singles?.length && random(w) < (lineage < 5 ? 0.3 : 0.058)) {
       for (let i = 0; i < 4; i++) {
         const j = Math.floor(random(w) * singles.length),
           q = singles[j]
-        if (closeKin(p, q) || dist(p, q) > 16) continue
+        if (closeKin(p, q) || gridDistance(w, p, q) > 16) continue
+        if (p.life && (affinity(p, q.id) <= -25 || affinity(q, p.id) <= -25)) continue
         singles[j] = singles[singles.length - 1]
         singles.pop()
         p.partner = q.id
         q.partner = p.id
+        if (p.life) bondFamily(w, p, q)
         remember(w, p, 'Fell in love with ' + q.name + '.')
         remember(w, q, 'Fell in love with ' + p.name + '.')
         log(w, 'love', p.name + ' and ' + q.name + ' became partners.', p, p.id)
@@ -490,15 +583,19 @@ function social(w: World, c: Community, ids: Map<number, Person>) {
       }
     }
     const q = p.partner ? ids.get(p.partner) : undefined
-    if (!q || !able(q) || p.age >= 44 * YEAR || w.people.length >= POPULATION_LIMIT) continue
+    if (
+      !q ||
+      (q.species ?? 0) !== species ||
+      !able(q) ||
+      p.age >= 44 * YEAR ||
+      w.people.length >= POPULATION_LIMIT
+    )
+      continue
     if (p.lastBirth !== undefined && w.day - p.lastBirth < YEAR * 2) continue
     const supply = clamp(c.foodDays / 4)
     const space = clamp((c.housing + 2) / residents.length, 0.02, 1)
     const chance =
-      (residents.length === 2 ? 0.05 : 0.0032) *
-      supply *
-      space *
-      Math.sqrt(p.genes.fertility * q.genes.fertility)
+      (lineage === 2 ? 0.05 : 0.0032) * supply * space * Math.sqrt(p.genes.fertility * q.genes.fertility)
     if (random(w) < chance) {
       p.pregnant = w.day + Math.round(0.75 * YEAR)
       p.coParent = { id: q.id, genes: { ...q.genes } }
@@ -539,14 +636,17 @@ export function peopleDay(w: World) {
         continue
       }
       // A resident in stasis only learns of a partner's death upon waking.
-      if (p.partner && w.dead[p.partner]) {
+      if (!p.life && p.partner && w.dead[p.partner]) {
         remember(w, p, 'Learned of the loss of ' + w.dead[p.partner].name + '.')
         p.faith = clamp(p.faith + (p.trait === 'Devout' ? 2 : -12), -100, 100)
         delete p.partner
       }
       p.age++
-      work(w, c, p, obstacles)
-      const intake = (p.age < workAge ? 0.5 : 1) * p.genes.metabolism * (p.pregnant ? 1.1 : 1)
+      if (p.life?.grief) p.life.grief--
+      const body = adaptations(w, p)
+      work(w, c, p, obstacles, body)
+      const intake =
+        (p.age < workAge ? 0.5 : 1) * p.genes.metabolism * body.food * (p.pregnant ? 1.1 : 1)
       p.hunger += 20 * intake
       need += appetite(w, p)
     }
@@ -559,5 +659,9 @@ export function peopleDay(w: World) {
     }
   }
   if (w.deaths !== startDeaths) w.people = w.people.filter((p) => p.health > 0)
-  for (const c of areas.values()) if (!c.v.frozen) social(w, c, ids)
+  for (const c of areas.values())
+    if (!c.v.frozen) {
+      if (w.config.planet) for (const p of c.residents) if (p.health && !p.frozen) receiveNews(w, p)
+      social(w, c, ids)
+    }
 }

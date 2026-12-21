@@ -13,7 +13,18 @@ import {
   date,
   eventIcons,
 } from './ui'
-import { tile, YEAR, type Selection, type World, type Config, type Village, type Person } from './model'
+import { details } from './lineage'
+import { foodFactor, speciesOf } from './species'
+import {
+  coordinates,
+  tile,
+  YEAR,
+  type Selection,
+  type World,
+  type Config,
+  type Village,
+  type Person,
+} from './model'
 import { localTemperature } from './sim'
 import { examples, progression } from './divine'
 import type { SaveInfo } from './storage'
@@ -42,10 +53,10 @@ export function genesis(c: Config) {
     title('Create a world', 'Globe') +
     `<form id="genesis">
  <div class="duo"><label>World name<input name="name" maxlength="24" required value="${e(c.name)}"></label><label>Seed<div class="flex"><input name="seed" maxlength="40" required value="${e(c.seed)}">${ib('random', 'Random seed', 'Shuffle', 'chip')}</div></label></div>
- <h3>Origins</h3><div class="flex presets">${[0, 1, 2, 48].map((n, i) => btn('preset:' + n, ['Empty', 'Solo', 'First pair', 'Village'][i], (['Globe', 'Sprout', 'Heart', 'House'] as const)[i], 'chip' + (n === c.population ? ' active' : ''))).join('')}</div>
+ <h3>Origins</h3><div class="flex presets">${[0, 1, 2, 144].map((n, i) => btn('preset:' + n, ['Empty', 'Solo', 'First pair', 'Villages'][i], (['Globe', 'Sprout', 'Heart', 'House'] as const)[i], 'chip' + (n === c.population ? ' active' : ''))).join('')}</div>
  <div class="duo"><label>Population<input name="population" type="number" min="0" max="2000" required value="${c.population}"></label><label>Settlement<select name="start"><option value="wild">Wilderness</option><option value="village" ${c.start === 'village' ? 'selected' : ''}>Established</option></select></label></div>
  <p id="origins"></p>
- <div class="duo"><label>World size<select name="size">${[48, 64, 96].map((v, i) => `<option value="${v}" ${c.size === v ? 'selected' : ''}>${['Small', 'Medium', 'Large'][i]} · ${v} × ${v}</option>`).join('')}</select></label>
+ <div class="duo"><label>Planet grid<select name="size">${[256, 384, 512].map((v, i) => `<option value="${v}" ${c.size === v ? 'selected' : ''}>${['Small', 'Medium', 'Large'][i]} · ${v} × ${v / 2}</option>`).join('')}</select></label>
  <label>Godhood<select name="mode"><option value="free">Unlimited</option><option value="progression" ${c.mode === 'progression' ? 'selected' : ''}>Progression</option></select></label></div>
  <h3>Land & climate</h3><div class="duo">${range('water', 'Ocean target', 15, 80, 1, 100, '%')}${range('mountains', 'Mountains', 0, 100, 1, 100, '%')}${range('forest', 'Forest density', 0, 100, 1, 100, '%')}${range('temperature', 'Temperature', -10, 40, 1, 1, '°C')}${range('rain', 'Rainfall', 0, 200, 5, 100, '%')}${range('oxygen', 'Oxygen', 10, 45, 1, 1, '%')}</div>
  <p>Progression unlocks powers at one and five births. Unlimited grants all powers immediately.</p>
@@ -73,7 +84,9 @@ export function overview(w: World, metric: 'population' | 'food' | 'faith') {
     title(w.config.name, 'Globe') +
     `<small>${date(w.day)} · Seed ${e(w.config.seed)}</small><div class="flex">${btn('new', 'New world', 'Plus', 'chip')}${btn('worlds', 'Saves', 'Save', 'chip')}</div><h3>Trends</h3><div class="flex">${(['population', 'food', 'faith'] as const).map((k) => btn('metric:' + k, k === 'population' ? 'People' : k === 'food' ? 'Food' : 'Opinion', undefined, 'chip' + (metric === k ? ' active' : ''))).join('')}</div>` +
     graph(w, metric) +
+    (w.config.planet ? row('Planet grid', w.config.size + ' × ' + w.config.size / 2) : '') +
     row('Population', w.people.length) +
+    row('Living species', new Set(w.people.map((p) => p.species ?? 0)).size) +
     row('Births / deaths', w.births + ' / ' + w.deaths) +
     row('Food in stores', num(food(w))) +
     row('Mean divine opinion', num(faith(w)) + ' (−100 to 100)') +
@@ -86,7 +99,10 @@ export function overview(w: World, metric: 'population' | 'food' | 'faith') {
       )
       .join('') +
     '<h3>Environment</h3>' +
-    row('Lowland temperature', num(localTemperature(w)) + '°C') +
+    row(
+      w.config.planet ? 'Climate baseline' : 'Lowland temperature',
+      num(w.config.planet ? w.temperature : localTemperature(w)) + '°C'
+    ) +
     row('Atmospheric oxygen', w.oxygen + '%') +
     row('Rainfall', w.rain + '×') +
     row('Disease', w.disease ? 'Present' : 'Absent') +
@@ -97,7 +113,7 @@ export function overview(w: World, metric: 'population' | 'food' | 'faith') {
 export function people(w: World, q: string) {
   const match = q.trim().toLowerCase()
   const people = w.people.filter((p) =>
-    (p.name + ' ' + p.job + ' ' + p.trait).toLowerCase().includes(match)
+    (p.name + ' ' + p.job + ' ' + speciesOf(w, p).name + ' ' + p.trait).toLowerCase().includes(match)
   )
   return (
     `<small>${people.length} living · ${w.people.filter((p) => p.age < 18 * YEAR).length} children in this world</small>` +
@@ -105,7 +121,7 @@ export function people(w: World, q: string) {
       .slice(0, 100)
       .map(
         (p) =>
-          `<button class="line" data-do="person:${p.id}">${icon('Users', 17)}<span>${e(p.name)} <small>${Math.floor(p.age / YEAR)} · ${e(p.job)} · ${e(p.trait)}</small></span>${icon('ChevronRight', 15)}</button>`
+          `<button class="line" data-do="person:${p.id}">${icon('Users', 17)}<span>${e(p.name)}${p.species ? ' · ' + e(speciesOf(w, p).name) : ''} <small>${Math.floor(p.age / YEAR)} · ${e(p.job)} · ${e(p.trait)}</small></span>${icon('ChevronRight', 15)}</button>`
       )
       .join('') +
     (people.length > 100
@@ -198,6 +214,7 @@ export function inspect(w: World, s: Selection, following: boolean) {
       (p.immortal || w.immortal ? row('Mortality', 'Immortal') : '') +
       (p.pregnant ? row('Child due in', p.pregnant - w.day + ' days') : '') +
       `<div class="flex">${command('Bless this person', 'Bless', 'Heart')}${command((p.frozen ? 'Unfreeze' : 'Freeze') + ' this person', p.frozen ? 'Unfreeze' : 'Freeze', 'Snowflake')}${command('Make this person a prophet', 'Prophet', 'Sun')}</div>` +
+      details(w, p) +
       '<h3>Family</h3>' +
       (p.partner ? '<p>Partner</p>' + personLink(w, p.partner) : '<p>No current partner</p>') +
       (p.parents.length ? '<p>Parents</p>' + p.parents.map((id) => personLink(w, id)).join('') : '') +
@@ -213,6 +230,7 @@ export function inspect(w: World, s: Selection, following: boolean) {
     return (
       title(d.name, 'Skull') +
       row('Died', date(d.day)) +
+      btn('family:' + s.person, 'Family tree', 'Sprout', 'line') +
       (soul ? '<h3>Preserved memories</h3>' + soul.memories.map((m) => `<p>${e(m)}</p>`).join('') : '') +
       '<h3>Parents</h3>' +
       (d.parents.length ? '' : '<p>Founder</p>') +
@@ -241,6 +259,7 @@ export function inspect(w: World, s: Selection, following: boolean) {
     const pop = residents(w, v.id)
     return (
       title(v.name, 'Landmark') +
+      (w.config.planet ? row('Location', coordinates(w, v)) : '') +
       row('Residents', pop.length) +
       row('Government', v.government) +
       (v.leader ? personLink(w, v.leader) : '') +
@@ -278,34 +297,48 @@ export function inspect(w: World, s: Selection, following: boolean) {
       t.river ? 'River' : t.h <= 0 ? 'Ocean' : t.trees ? 'Woodland' : t.h > 6 ? 'Mountain' : 'Land',
       'MapPin'
     ) +
+    (w.config.planet ? row('Location', coordinates(w, t)) + row('Biome', t.biome ?? 'Water') : '') +
     row('Coordinates', t.x + ', ' + t.z) +
     row('Elevation', t.h + ' steps') +
     (t.h > 0
-      ? row('Temperature', num(localTemperature(w, t.h)) + '°C') +
+      ? row('Temperature', num(localTemperature(w, t.h, t.z)) + '°C') +
         row('Soil moisture', pct(t.moisture)) +
         row('Fertility', pct(t.fertility)) +
         row('Forage', num(t.food)) +
         row('Trees', t.trees)
       : '') +
-    `<div class="flex">${btn('focus', 'Look closer', 'Target', 'chip')}${btn('build', 'Build', 'Hammer', 'chip')}${command('Spawn two humans', 'Create life', 'Users')}${command('Create a mountain here', 'Raise mountain', 'Mountain')}${command('Plant a forest here', 'Plant forest', 'TreePine')}</div>`
+    `<div class="flex">${btn('focus', 'Explore surface', 'Target', 'chip')}${btn('build', 'Build', 'Hammer', 'chip')}${command('Spawn two humans', 'Create life', 'Users')}${btn('species', 'Species', 'Dna', 'chip')}${command('Create a mountain here', 'Raise mountain', 'Mountain')}${command('Plant a forest here', 'Plant forest', 'TreePine')}</div>`
   )
 }
 export function powers(w: World, build = false) {
   const rank = progression(w)
   return (
     (build ? title('Divine architect', 'Hammer') : title('Divine powers', 'Sparkles')) +
-    `<p class="accent">${w.config.mode === 'progression' ? 'Level ' + rank.level + ' · ' : ''}${e(rank.next)}</p><p>Select land or a person on the map first. With no selection, local commands use the center of the view.</p>` +
+    `<p class="accent">${w.config.mode === 'progression' ? 'Level ' + rank.level + ' · ' : ''}${e(rank.next)}</p><p>Select land or a person on the map first. Local commands use the view center unless you choose a target. On an empty globe they use the founding site.</p>` +
     (build
       ? ['House', 'Farm', 'Windmill', 'Market', 'Workshop', 'Temple', 'Well', 'Tower']
           .map((k) => btn('cmd:Build a ' + k.toLowerCase() + ' here', k, 'House', 'line'))
           .join('')
-      : btn('genetics', 'Genetic engineering', 'Dna', 'line') +
+      : btn('species', 'Create a species', 'Sprout', 'line') +
+        btn('genetics', 'Genetic engineering', 'Dna', 'line') +
         examples.map((x) => btn('cmd:' + x, x, 'Sparkles', 'line')).join(''))
   )
 }
-export function genetics(p?: Person) {
+export function genetics(w: World, p?: Person) {
+  const kind = p && speciesOf(w, p)
+  const info =
+    p && kind
+      ? row('Species', kind.name) +
+        row('Stature · movement', kind.stature + '× · ' + kind.speed + '×') +
+        row('Thermal shift', kind.comfort + '°C') +
+        row('Sleep need', p.noSleep || w.noSleep ? 'None' : kind.sleep + '×') +
+        row('Adult food demand', pct(p.genes.metabolism * foodFactor(kind)) + ' of human baseline')
+      : ''
+
   return (
     title('Genetics', 'Dna') +
+    info +
+    btn('species', 'Create a species', 'Sprout', 'line') +
     `<p>Change a trait in ${p ? e(p.name) : 'all living people'}. Children can inherit the change. Values other than lifespan are multipliers.</p>` +
     (['lifespan', 'metabolism', 'fertility', 'strength', 'resistance'] as const)
       .map(
