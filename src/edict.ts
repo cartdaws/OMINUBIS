@@ -7,6 +7,8 @@ export type Power = {
   level: 1 | 2 | 3
   check: (ctx: Context) => string | undefined
   apply: (ctx: Context) => void
+  /** Says exactly what will happen, once check has passed. */
+  describe?: (ctx: Context) => string
 }
 
 type Effect = string | (() => void)

@@ -19,15 +19,19 @@ import { natural } from './biology'
 import { createWorld, advance, localRainfall } from './sim'
 import { Scene } from './scene'
 import { Sound } from './sound'
-import { hud } from './hud'
+import { errand, suggest } from './phrasing'
+import { hud, quick } from './hud'
 import { $, btn, ib, icon, escape as e, title, num, date, food, faith, type Icon } from './ui'
 import * as panels from './panels'
 import { faith as faithPage, faiths } from './divinityUI'
 import { powerList, type Page, type TownTab } from './civilizationUI'
 import { save, load, list, remove } from './storage'
-import { plan, forecast, enact, type Plan } from './divine'
+import { plan, forecast, enact, unknown, type Plan } from './divine'
+import { domainOf, lookup } from './powers'
 import type { SkipProgress } from './worker'
 
+/** Bump this to show the note about new features once more. */
+const edition = '0.4.1'
 let w = createWorld(defaults),
   speed = 1,
   lastSpeed = 1,
@@ -125,6 +129,14 @@ function speedTo(s: number) {
   elapsed = 0
   refresh()
 }
+/** Rebuilding a panel under a finger loses the tap, and stops a swipe halfway. */
+let pressed = false,
+  scrolled = 0
+for (const type of ['pointerup', 'pointercancel'])
+  addEventListener(type, () => setTimeout(() => (pressed = false)))
+panel.addEventListener('pointerdown', () => (pressed = true))
+panel.addEventListener('scroll', () => (scrolled = performance.now()), { passive: true })
+const handled = () => pressed || panel.matches(':active') || performance.now() - scrolled < 400
 function refresh() {
   if (w.villages.length !== document.querySelectorAll('#labels .pin').length) resetLabels()
   $('#camera [data-do="globe"]').hidden = !w.config.planet
@@ -135,6 +147,7 @@ function refresh() {
   $('#date').innerHTML =
     `${icon(rain ? 'CloudRain' : sun, 23)}<span>${date(w.day)}<small>${['Spring', 'Summer', 'Autumn', 'Winter'][season]}${rain ? ' · Precipitation' : ''}</small></span>`
   $('#population').textContent = num(w.people.length)
+  if (!input.value) offers()
   $('#food').textContent = num(food(w))
   $('#faith').textContent = (faith(w) > 0 ? '+' : '') + num(faith(w))
   document
@@ -162,17 +175,17 @@ function refresh() {
     const label = $('#pin' + i + ' span')
     if (label) label.textContent = num(w.people.filter((p) => p.village === v.id).length)
   })
-  if (!modal && (page === 'family' || page === 'tracked') && !panel.matches(':active')) {
+  if (!modal && (page === 'family' || page === 'tracked') && !handled()) {
     const before = panel.scrollTop
     panel.innerHTML = page === 'family' ? family(w, familyId) : tracked(w)
     panel.scrollTop = before
   }
-  if (!modal && (page === 'faith' || page === 'congregation') && !panel.matches(':active')) {
+  if (!modal && (page === 'faith' || page === 'congregation') && !handled()) {
     const before = panel.scrollTop
     panel.innerHTML = page === 'faith' ? faiths(w) : faithPage(w, faithId)
     panel.scrollTop = before
   }
-  if (!modal && ['world', 'inspect'].includes(page) && !panel.matches(':active')) {
+  if (!modal && ['world', 'inspect'].includes(page) && !handled()) {
     const before = panel.scrollTop
     panel.innerHTML =
       page === 'world' ? panels.overview(w, metric) : panels.inspect(w, selection, following, townTab)
@@ -309,7 +322,7 @@ function show(name: string) {
  <h3>How to play</h3><p>Drag to turn the planet. Select a settlement to visit, or double-click the globe to land. Use G to return to orbit. Scroll or pinch to zoom. Right-drag or rotate with two fingers to orbit. Select land, a building or a person to inspect it.</p>
  <p>Space pauses time. Use 1, 2, 3 for speed, Q and E to orbit, / for commands and Esc to close. Tap the date to travel through time.</p>
  <p>Commands use a local vocabulary. Choose Powers to browse every domain. You can name a place or person, as in “Open a school in Eldenwood”. Save branches from the world name menu.</p>
- ${btn('worlds', 'Worlds & saves', 'Save', 'line')}<small>OMINUBIS · Divinity 0.4</small>`,
+ ${btn('worlds', 'Worlds & saves', 'Save', 'line')}<small>OMINUBIS · Divinity 0.4.1</small>`,
         true
       )
       break
@@ -363,7 +376,11 @@ function origins() {
 }
 async function catalog() {
   open('worlds', title('Worlds & timelines', 'Globe') + '<p>Reading local saves…</p>', true)
-  const saves = await list()
+  // Some embedded pages may not store anything. Starting a new world still works there.
+  const saves = await list().catch(() => {
+    toast('This page is not allowed to store saves.')
+    return []
+  })
   if (page === 'worlds') open('worlds', panels.worlds(saves, w), true)
 }
 /** What a command acts on when it names nothing itself. */
@@ -375,7 +392,23 @@ function target(): Selection {
     : scene.center
   return tile(w, center) ? { point: center } : {}
 }
+/** Offers beside the command bar follow what is being typed. */
+let offered = ''
+function offers() {
+  const list = input.value.trim().length > 1 ? suggest(w, input.value, target(), 3) : []
+  const html = list.length
+    ? list.map((s) => btn('cmd:' + s, s.replace(/ here$/, ''), 'Sparkles', 'chip')).join('')
+    : quick(!!w.config.planet && w.people.length > 0)
+  if (html !== offered) $('#quick').innerHTML = offered = html
+}
 function preview(s: string) {
+  const chore = errand(s)
+  if (chore) {
+    input.value = ''
+    offers()
+    void act(chore).catch(fail)
+    return
+  }
   if (/^(?:create|design|make|engineer) (?:a )?(?:new )?species[.!]?$/i.test(s.trim())) {
     input.value = ''
     show('species')
@@ -384,7 +417,21 @@ function preview(s: string) {
   input.value = s
   const p = plan(w, s, target())
   pending = p
-  let content = title(p.title, 'Sparkles') + `<blockquote>${e(s)}</blockquote><p>${e(p.description)}</p>`
+  const loose = p.heard && p.heard.toLowerCase() !== s.trim().toLowerCase()
+  let content =
+    title(
+      p.error ? (p.error === unknown ? 'Not sure what you mean' : 'Not here, not yet') : p.title,
+      'Sparkles'
+    ) +
+    `<blockquote>${e(s)}${loose ? `<small>Understood as “${e(p.heard!)}”</small>` : ''}</blockquote><p>${e(p.description)}</p>`
+  if (p.error) {
+    const near = suggest(w, s, target()).filter((x) => x !== p.heard)
+    if (/living person/.test(p.error)) content += btn('people', 'Choose a person', 'Users', 'line')
+    if (near.length)
+      content +=
+        '<h3>Did you mean</h3>' +
+        near.map((x) => btn('cmd:' + x, x.replace(/ here$/, ''), 'Sparkles', 'line')).join('')
+  }
   if (!p.error) {
     const { baseline, changed, days } = forecast(w, p)
     content +=
@@ -398,6 +445,14 @@ function preview(s: string) {
       `<div class="actions">${btn('edit', 'Edit', 'Pencil', 'chip')}${btn('close', 'Cancel', undefined, 'chip')}${p.error ? btn('powers', 'Powers', 'Sparkles', 'gold') : btn('enact', 'Confirm', 'Check', 'gold')}</div>`,
     true
   )
+}
+/** Where an act left its mark on the land. */
+function place({ op }: Plan) {
+  if (op?.kind === 'power') {
+    const power = lookup(op.phrase)!
+    return power.scope === 'land' && domainOf(power) !== 'Presence' ? op.aim.point : undefined
+  }
+  return op && 'point' in op ? op.point : undefined
 }
 function skip(days: number) {
   open(
@@ -578,6 +633,15 @@ async function act(action: string) {
           (selection.person ? ' for this person' : '')
       )
       break
+    case 'news':
+      $('#news').hidden = true
+      try {
+        localStorage.setItem('ominubis-news', edition)
+      } catch {
+        // Private windows may refuse. The note simply returns next time.
+      }
+      open('news', panels.news())
+      break
     case 'edit':
     case 'talk':
     case 'proclaim':
@@ -605,11 +669,22 @@ async function act(action: string) {
       if (pending && !pending.error) {
         mark()
         const done = pending
+        const towns = w.villages.length
         enact(w, done)
         input.value = ''
+        offers()
         toast(done.title)
         close()
         if (done.op?.kind === 'incarnate' && w.avatar) await act('person:' + w.avatar.person)
+        else if (w.villages.length > towns) {
+          const v = w.villages.at(-1)!
+          await act('village:' + v.id)
+          scene.focus(v, 4)
+        } else {
+          // Go and look at what was just made.
+          const at = place(done)
+          if (at) scene.focus(at, 2.2)
+        }
       }
       break
     case 'skip':
@@ -699,6 +774,7 @@ document.addEventListener('click', (ev) => {
   if (b) act(b.dataset.do!).catch(fail)
 })
 backdrop.onclick = () => close()
+input.oninput = offers
 $('#command').onsubmit = (ev) => {
   ev.preventDefault()
   input.blur()
@@ -833,3 +909,8 @@ function frame(now: number) {
 }
 frame(last)
 $('#loading').hidden = true
+try {
+  $('#news').hidden = localStorage.getItem('ominubis-news') === edition
+} catch {
+  $('#news').hidden = false
+}

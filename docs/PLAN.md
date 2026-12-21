@@ -32,6 +32,8 @@ The day counter begins at zero. The UI labels that state Year 1, Day 1. Four 30-
 | src/edict.ts, powers.ts | The Power contract and the catalog of all domains. The catalog is built on first use because the simulation modules import one another. |
 | src/civilizationUI.ts | Powers browser, town reports, personal circumstances and laws of nature. |
 | src/divine.ts | plan(w, text, selection) validates and emits a typed operation or an explanation. forecast(w, plan) executes on two detached copies. enact(w, plan) checks tick, revision, target and rank, commits one operation and records witnesses. Extend all three paths with the same operation schema. |
+| src/phrasing.ts, wording.ts | Turns loose wording into exact commands, corrects spelling, finds named people and towns, and suggests alternatives. Proposes only. It never bypasses plan or enact. |
+| src/creation.ts | Founding towns, disasters, births and deaths at the player's word. |
 | src/worker.ts | A skip receives a cloned world and duration. Progress messages report done and total. The final message carries a replacement world. Canceling discards the worker and leaves the starting state intact. |
 | src/storage.ts | IndexedDB schema 1 keeps a lightweight catalog and full snapshots together in one transaction. save, load, list and remove are asynchronous. A future schema requires explicit migration and replay fixtures. |
 | src/scene.ts, terrain.ts, sea.ts, sky.ts, props.ts | Read-only Three.js presentation, picking, camera, chunk caches, instances and weather. Increment terrainVersion when changing tree cover or elevation, structuresVersion when changing roads or construction. |
@@ -84,6 +86,8 @@ Left out or still limited:
 - Words are read by matching a vocabulary to eight convictions. Irony, metaphor and languages other than English are not understood.
 - Oxygen cannot be regional. Bridges cross water but do not span valleys.
 - Faiths have no buildings, clergy or budgets of their own beyond a leader and offerings.
+
+Version 0.4.1 added everyday wording for commands, suggestions while typing, and nine powers for founding towns, disasters, births and deaths. The word lists live in `src/wording.ts` as data. `src/phrasing.ts` only proposes exact commands, which are then compiled, checked and previewed like typed ones.
 
 ### 5. Eternity
 

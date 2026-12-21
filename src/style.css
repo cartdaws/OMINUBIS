@@ -452,7 +452,7 @@ svg {
   padding: 0 14px;
   background: linear-gradient(#192c3df5, #101c2ef2);
 }
-#quick button:last-child {
+#quick .ib {
   padding: 0;
   width: 36px;
 }
@@ -1282,6 +1282,47 @@ select {
 .orbital .pin::before,
 .orbital .pin::after {
   opacity: var(--pin-stem, 1);
+}
+
+/* A note about new features, above the command bar */
+#news {
+  display: flex;
+  margin: 0 auto 10px;
+  max-width: 100%;
+  height: 36px;
+  padding: 0 14px;
+  gap: 8px;
+  align-items: center;
+  border-radius: 30px;
+  border-color: #f2ce8b;
+  color: #ffe9b8;
+  font-size: 12px;
+}
+#news[hidden],
+.drawer #news {
+  display: none;
+}
+@media (max-width: 820px) {
+  body:has(#news:not([hidden])) #camera {
+    bottom: 172px;
+  }
+}
+#news span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#quick {
+  justify-content: safe center;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+#quick .chip {
+  flex: none;
+  white-space: nowrap;
+}
+body:has(#news:not([hidden])) #orbitGuide {
+  display: none;
 }
 
 /* Convictions between two poles */

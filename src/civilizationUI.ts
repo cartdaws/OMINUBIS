@@ -15,6 +15,7 @@ import { reportTerritory } from './territory'
 import { btn, command, escape as e, icon, num, row, type Icon } from './ui'
 
 const emblems: Record<Domain, Icon> = {
+  Creation: 'Sparkles',
   Nature: 'Mountain',
   People: 'Heart',
   Politics: 'Landmark',

@@ -78,7 +78,11 @@ export function settlement(w: World, p: Point): Village {
   const alternate = w.villages
     .filter((u) => u !== v && connected(w, p, u))
     .sort((a, b) => worldDistance(w, p, a) - worldDistance(w, p, b))[0]
-  if (alternate) return alternate
+  return alternate ?? charter(w, p)
+}
+
+/** A new, still unregistered town with a name of its own. */
+export function charter(w: World, p: Point): Village {
   const start = [
     'Ash',
     'Green',
@@ -356,64 +360,65 @@ function steward(w: World, people: Person[], faith: number) {
 
 /** A village start seeds an existing economy. A wild start gets only travel provisions. */
 export function found(w: World) {
-  for (const v of w.villages) {
-    const people = w.people.filter((p) => p.village === v.id),
-      n = people.length
-    if (!n) continue
-    v.food = 5 * n
-    if (w.config.start === 'wild') {
-      v.government = 'Kin group'
-      continue
-    }
-    v.food = 15 * n
-    v.wood = n
-    v.stone = 0.4 * n
-    v.wealth = n * 2
-    v.leader = steward(w, people, 0)?.id
-    v.tech = ['Agriculture']
-    if (n >= 12) v.tech.push('Husbandry')
-    if (n >= 24) v.tech.push('Milling')
-    if (n >= 80) v.tech.push('Masonry')
-    if (n >= 20) v.religion = 'Keepers of ' + v.name
-    const build = (kind: Kind, dx: number, dz: number) =>
-      place(w, v, kind, { x: v.x + dx, z: v.z + dz }, 4, true, true)
-    // A small town square surrounded by varied craft and residential plots.
-    build('Well', 0, 0)
-    if (n >= 24) build('Windmill', -5, 4)
-    if (n >= 20) build('Temple', 1, -5)
-    if (n >= 14) build('Market', 4, -1)
-    if (n >= 28) build('Workshop', -3, -4)
-    const fields = [
-      [-5, 0],
-      [-8, 4],
-      [-5, 8],
-      [-8, -1],
-      [-1, 8],
-      [4, 8],
-    ]
-    const homes = [
-      [-1, 4],
-      [3, 4],
-      [7, 5],
-      [7, 1],
-      [5, -5],
-      [-7, -5],
-      [-3, -8],
-      [1, -9],
-      [8, -3],
-      [8, 9],
-    ]
-    const housing = Math.ceil(n / (v.tech.includes('Masonry') ? 8 : 5)),
-      farms = Math.ceil(n / 8)
-    for (const [x, z] of fields.slice(0, farms)) build('Farm', x, z)
-    for (const [x, z] of homes.slice(0, housing)) build('House', x, z)
-    for (let i = 0; i < Math.max(housing - homes.length, farms - fields.length); ++i) {
-      if (i < housing - homes.length && !place(w, v, 'House', v, 16, true, true)) break
-      if (i < farms - fields.length && !place(w, v, 'Farm', v, 16, true, true)) break
-    }
-    for (const b of w.buildings) if (b.village === v.id) connect(w, v, b)
-    log(w, 'society', v.name + ' is home to ' + n + ' people.', v)
+  for (const v of w.villages) furnish(w, v)
+}
+export function furnish(w: World, v: Village, village = w.config.start !== 'wild') {
+  const people = w.people.filter((p) => p.village === v.id),
+    n = people.length
+  if (!n) return
+  v.food = 5 * n
+  if (!village) {
+    v.government = 'Kin group'
+    return
   }
+  v.food = 15 * n
+  v.wood = n
+  v.stone = 0.4 * n
+  v.wealth = n * 2
+  v.leader = steward(w, people, 0)?.id
+  v.tech = ['Agriculture']
+  if (n >= 12) v.tech.push('Husbandry')
+  if (n >= 24) v.tech.push('Milling')
+  if (n >= 80) v.tech.push('Masonry')
+  if (n >= 20) v.religion = 'Keepers of ' + v.name
+  const build = (kind: Kind, dx: number, dz: number) =>
+    place(w, v, kind, { x: v.x + dx, z: v.z + dz }, 4, true, true)
+  // A small town square surrounded by varied craft and residential plots.
+  build('Well', 0, 0)
+  if (n >= 24) build('Windmill', -5, 4)
+  if (n >= 20) build('Temple', 1, -5)
+  if (n >= 14) build('Market', 4, -1)
+  if (n >= 28) build('Workshop', -3, -4)
+  const fields = [
+    [-5, 0],
+    [-8, 4],
+    [-5, 8],
+    [-8, -1],
+    [-1, 8],
+    [4, 8],
+  ]
+  const homes = [
+    [-1, 4],
+    [3, 4],
+    [7, 5],
+    [7, 1],
+    [5, -5],
+    [-7, -5],
+    [-3, -8],
+    [1, -9],
+    [8, -3],
+    [8, 9],
+  ]
+  const housing = Math.ceil(n / (v.tech.includes('Masonry') ? 8 : 5)),
+    farms = Math.ceil(n / 8)
+  for (const [x, z] of fields.slice(0, farms)) build('Farm', x, z)
+  for (const [x, z] of homes.slice(0, housing)) build('House', x, z)
+  for (let i = 0; i < Math.max(housing - homes.length, farms - fields.length); ++i) {
+    if (i < housing - homes.length && !place(w, v, 'House', v, 16, true, true)) break
+    if (i < farms - fields.length && !place(w, v, 'Farm', v, 16, true, true)) break
+  }
+  for (const b of w.buildings) if (b.village === v.id) connect(w, v, b)
+  log(w, 'society', v.name + ' is home to ' + n + ' people.', v)
 }
 
 // Opportunities are independent, with knowledge, climate and scarcity opening different paths.

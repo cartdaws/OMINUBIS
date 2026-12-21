@@ -105,6 +105,41 @@ export function genesis(c: Config) {
   )
 }
 
+/** Things to try first, each a single tap away. */
+export function news() {
+  const tries: [string, string, string][] = [
+    ['Found a town here', 'Found a town', 'Settlers, homes and farms appear on open ground nearby.'],
+    ['Walk among them', 'Live as a human', 'Get a body that eats, sleeps, ages and can die.'],
+    ['Manifest here', 'Appear in the sky', 'Those nearby see you. The rest hear rumors.'],
+    [
+      'Proclaim: Share what you have',
+      'Teach them something',
+      'Then open Faith to see what each person thought you meant.',
+    ],
+    [
+      'Stop rainfall in the tropics for 2 years',
+      'Dry out the tropics',
+      'Decrees can cover one region and end on their own.',
+    ],
+    ['Let humanity fly', 'Give everyone wings', 'See how towns and trade change over the years.'],
+    [
+      'Let humanity live from the sea',
+      'Let people live underwater',
+      'Give it a few years and they build on the seabed.',
+    ],
+    ['Shake the earth here', 'Send an earthquake', 'Or lightning, a plague, a flood or a meteor.'],
+  ]
+  return (
+    title('New things to try', 'Sparkles') +
+    '<p>Type what you want in your own words. “Place a town”, “make it snow” and “skip 10 years” all work, and spelling slips are fine. You always see a preview first.</p>' +
+    tries
+      .map(
+        ([say, name, about]) =>
+          `<button type="button" class="line power" data-do="cmd:${e(say)}"><span>${name}<small>${about}</small></span>${icon('ChevronRight', 15)}</button>`
+      )
+      .join('')
+  )
+}
 export function graph(w: World, k: 'population' | 'food' | 'faith' = 'population') {
   const values = w.history.slice(-180).map((s) => s[k])
   const min = Math.min(...values, 0),

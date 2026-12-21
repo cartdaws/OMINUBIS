@@ -83,7 +83,7 @@ Select a building to move, convert, restyle, restore or demolish it. **Build a r
 
 ### Explore a whole planet
 
-Drag to rotate. Tap a village label to land, or choose a tile and select **Explore surface**. Tap the globe icon or press **G** to go back. The **World** panel lists settlements even on the far side. To establish an outpost, select remote land, use **Spawn two humans**, review the location and local conditions, and confirm. Give the new settlement provisions if needed.
+Drag to rotate. Tap a village label to land, or choose a tile and select **Explore surface**. Tap the globe icon or press **G** to go back. The **World** panel lists settlements even on the far side. To start a town, select land and type **place a town**. It appears on the nearest open ground with settlers, homes, farms and food. For a harder start, use **Spawn two humans** on remote land and give them provisions if needed.
 
 ### Create and follow a lineage
 
@@ -116,7 +116,7 @@ Drag to rotate. Tap a village label to land, or choose a tile and select **Explo
 | Recenter | Compass at lower right |
 | Inspect or target | Click land, buildings, people or village labels. Use People to search by name, species, occupation or temperament. |
 | Follow a resident | Select a person and choose Follow. Drag to stop following. |
-| Issue a command | Press / or use the bottom text field. Powers lists every domain and can be searched. Add a place or person to aim, as in **Open a school in Eldenwood**. Edit, confirm or cancel each preview. |
+| Issue a command | Press / or use the bottom text field. Write it your own way: **place a town**, **make it snow**, **kill everyone in Eldenwood** and **skip 10 years** all work, spelling slips included. The preview says how it was understood, and suggestions appear while you type. Powers lists every domain and can be searched. Add a place or person to aim, as in **Open a school in Eldenwood**. Edit, confirm or cancel each preview. |
 | Pause or change speed | Space toggles pause. 1, 2 and 3 select normal, 5× and 25×. Tap the date for skips and rewind. |
 | Close a panel and clear focus | Esc closes the panel. A second Esc clears the selection. |
 | Maps and statistics | Layers shows wild food, moisture and fertility. World includes trend charts and settlement navigation. |
@@ -132,7 +132,7 @@ The last selected target stays active when a panel closes. With no selection, lo
 - Shared settlement stores, prices, wages, household savings, firms, coinage, taxes, construction in five styles, ruins, eight building types and trade. Eighteen discoveries with prerequisites, schools, art, languages, factions, elections, revolts, alliances, wars and migration. Towns try institutions and keep the ones residents find useful. Amphibious people also build towns on the shallow seabed.
 - Convictions, faiths with doctrine, leaders, rites and offerings, reinterpretation, schisms and scripture. A visible presence and one mortal avatar at a time. Larger starting populations can produce multiple settlements if the map has suitable land.
 - Unlimited powers or progression through one and five births. Examples include prophecy, revelation, private teachings, afterlife retention, immortality, local stasis, architecture, provisioning, terrain and climate.
-- Forecasts simulate 30 days with and without the command, or seven days above 600 people. Climate can be set by region and most standing laws accept a duration. Unsupported commands give an explanation. No AI service, account or API key is needed.
+- Forecasts simulate 30 days with and without the command, or seven days above 600 people. Climate can be set by region and most standing laws accept a duration. Everyday wording is matched to the nearest exact command, and what cannot be done comes with a reason and close alternatives. No AI service, account or API key is needed.
 - Chunked geometry, instanced miniatures, adaptive detail, weather, optional day/night lighting and a synthesized soundscape. An accelerated skip uses a worker and can be canceled. One year is 120 simulation days.
 
 ## Current boundaries

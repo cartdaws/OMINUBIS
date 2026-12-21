@@ -1,6 +1,6 @@
 # OMINUBIS · Divinity verification
 
-These checks use the 0.4.0 code on a Windows 11 desktop (AMD Ryzen 3 5300G, 8 threads) with Node 26.13.1 and Chrome in headless software rendering. The [Genesis island capture](../screenshots/island.jpg) is retained for comparison.
+These checks use the 0.4.1 code on a Windows 11 desktop (AMD Ryzen 3 5300G, 8 threads) with Node 26.13.1 and Chrome in headless software rendering. The [Genesis island capture](../screenshots/island.jpg) is retained for comparison.
 
 ## Reproduce the checks
 
@@ -9,9 +9,10 @@ Run `npm ci` and `npm run build` from the source directory. For the browser and 
 | Check | Result |
 | --- | --- |
 | `npm run build` | Passed strict type checking and production bundling. |
-| `npm test` | 176 passed, zero failed. |
+| `npm test` | 195 passed, zero failed. |
 | `npm run test:society` | Passed. Counts every catalog power in the Powers panel, searches and enacts one, reads all four town reports and a resident's needs, grants flight, ends hunger, declares war and creates a world with changed human nature. |
 | `npm run test:divinity` | Passed. Lifts a regional decree, proclaims a teaching, reads a doctrine, takes a mortal body, speaks, manifests, and checks that all six tools fit five screen sizes. |
+| `npm run test:phrasing` | Passed at 390×780 and 1440×900. Types “place a town”, a misspelled command and one that makes no sense, follows a suggestion, and skips a year in words. |
 | `npm run test:browser` | Passed from orbit at 1440×900 to touch input at 390×844. No uncaught page errors. |
 | `npm run test:life` | Passed at 1180×820 and 390×844. |
 | `npm run test:storage` | Passed. Legacy island and planetary snapshots matched uninterrupted play after worker time skips. |
@@ -24,7 +25,15 @@ Run `npm ci` and `npm run build` from the source directory. For the browser and 
 
 ## Every power, end to end
 
-`tests/powers.test.ts` prepares the circumstances each of the 214 catalog powers needs, then types its name as a player would. Each must plan, commit, change the world beyond the announcement, and leave a valid world after twelve more days. The 138 powers from before version 0.3 are counted separately so none can quietly disappear. Previews are checked for purity and against real ticks. Every available town power is also aimed at a town by name.
+`tests/powers.test.ts` prepares the circumstances each of the 223 catalog powers needs, then types its name as a player would. Each must plan, commit, change the world beyond the announcement, and leave a valid world after twelve more days. The 138 powers from before version 0.3 are counted separately so none can quietly disappear. Previews are checked for purity and against real ticks. Every available town power is also aimed at a town by name.
+
+## Everyday wording
+
+`tests/phrasing.test.ts` covers how loose wording becomes a command. Every entry in the word lists must lead to an exact command that exists. Spelling slips, politeness, names, numbers, places and durations are checked, and so is what must not be guessed: refusals (“do not kill anyone”), two wishes at once, unknown places (“feed Atlantis”), durations of zero, and wishes about one person or town that would otherwise change the whole world. On a list of 117 phrases a new player might type, 22 were understood in 0.4.0. In 0.4.1, 104 lead to a preview or menu, 11 give the specific reason they cannot happen in that world, and 2 offer alternatives.
+
+`tests/creation.test.ts` covers founded towns, disasters, deaths and children. New towns keep 18 tiles between centers and still have most of their people two years later. Deaths are counted, distant people are unharmed and immortals survive.
+
+Testing these found and fixed several misreadings: “let there be light” was corrected to “fight” and offered a war, “end all wars” offered to declare one, “make this person fly” gave everyone wings, and a duration of zero days was dropped.
 
 ## Divinity behavior
 

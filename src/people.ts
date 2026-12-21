@@ -155,13 +155,13 @@ export function landing(w: World, point: Point, swim = false): Point | undefined
 }
 
 /** Round-robin genesis, then local membership or an independent camp on distant land. */
-export function spawn(w: World, count: number, point?: Point, species = 0) {
+export function spawn(w: World, count: number, point?: Point, species = 0, owner?: Village) {
   const total = Math.min(Math.floor(count), POPULATION_LIMIT - w.people.length)
   if (total <= 0) return
   const center = point && landing(w, point, movement(w, { species }).swim)
   if (point && !center) return
-  const villages = center ? [settlement(w, center)] : w.villages
-  if (center) establish(w, villages[0])
+  const villages = owner ? [owner] : center ? [settlement(w, center)] : w.villages
+  if (center && !owner) establish(w, villages[0])
   const obstacles = footprints(w)
   const initial = !point && w.day === 0 && !w.people.length
   const balance = villages.map((v) =>
@@ -511,7 +511,7 @@ function physiology(w: World, c: Community, p: Person, ration: number) {
     p.thought = p.trait === 'Curious' ? 'What lies beyond this valley?' : 'Today I can make a home here.'
 }
 
-function death(w: World, p: Person, cause: string, ids: Map<number, Person>) {
+export function death(w: World, p: Person, cause: string, ids: Map<number, Person>) {
   if (p.coins) {
     // Savings pass to the household, then to grown children, then to the town.
     const heirs = [...(p.partner ? [p.partner] : []), ...(p.life?.children ?? [])]

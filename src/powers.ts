@@ -1,4 +1,5 @@
 import { naturePowers } from './biology'
+import { creationPowers } from './creation'
 import { culturePowers } from './culture'
 import { earthPowers } from './earthPowers'
 import type { Context, Power } from './edict'
@@ -13,6 +14,7 @@ import { societyPowers } from './society'
 import { territoryPowers } from './territory'
 
 export type Domain =
+  | 'Creation'
   | 'Nature'
   | 'People'
   | 'Politics'
@@ -38,6 +40,7 @@ const normalize = (s: string) =>
 function build() {
   if (index) return index
   const domains: Record<Domain, Power[]> = {
+    Creation: creationPowers,
     Nature: earthPowers,
     People: fatePowers,
     Politics: politicalPowers,
@@ -84,6 +87,11 @@ export function validate(power: Power, ctx: Context, rank: number) {
 
 /** Shown before a forecast. The forecast itself reports what actually follows. */
 export const about: Record<Domain, { systems: string[]; risks: string }> = {
+  Creation: {
+    systems: ['Life', 'Death', 'Settlement'],
+    risks:
+      'New towns compete for land and trade. Sudden loss leaves grief, empty homes and unfinished work.',
+  },
   Nature: {
     systems: ['Land', 'Water', 'Food'],
     risks: 'Homes and roads are spared, but nearby food, timber and travel routes can change.',

@@ -22,6 +22,7 @@ import {
 import { read, sense, teach } from './doctrine'
 import type { Context, Power } from './edict'
 import { embodied, incarnate, incarnation, speak } from './presence'
+import { locate, rephrase, resemble } from './phrasing'
 import { about, domainOf, lookup, validate } from './powers'
 import { advance, localTemperature } from './sim'
 
@@ -276,6 +277,8 @@ export const obstacle = (w: World, power: Power, target: Selection) =>
   validate(power, contextOf(w, target), progression(w).level)
 
 export type Plan = {
+  /** The exact command a loose wording was taken to mean. */
+  heard?: string
   title: string
   description: string
   risks: string
@@ -288,6 +291,9 @@ export type Plan = {
   revision?: number
 }
 
+export const unknown =
+  'I do not know how to do that yet. Try other words, or pick something close below.'
+const vague = /^Select a living person|^Erasing memories|^Choose Species/
 function reject(error: string): Plan {
   return { title: 'Command unavailable', description: error, error, risks: '', systems: [] }
 }
@@ -342,8 +348,37 @@ const spoken = /^(?:tell|teach|say|speak|whisper|message|proclaim|preach|declare
 const audible = ['bless', 'heal', 'smite', 'reveal', 'genetics', 'immortal', 'noSleep', 'speech']
 const lasting = ['power', 'freeze', 'stasis', 'disease', 'afterlife', 'immortal', 'noSleep', 'prophet']
 
-/** Read the scope of a command, interpret what remains, then check that the two belong together. */
+/** Understand a command as written, or find the nearest exact command that says the same. */
 export function plan(w: World, input: string, target: Selection = {}): Plan {
+  const strict = compile(w, input, target)
+  if (!strict.error || typeof input !== 'string' || !input.trim() || input.length > 240) return strict
+  const named = locate(w, input)
+  if (named) ({ text: input, target } = named)
+  let answer = strict
+  const consider = (say: string) => {
+    const p = compile(w, say, target)
+    if (!p.error) return { ...p, heard: say }
+    // A reason such as “Choose open sea” helps more than not being understood.
+    if (
+      p.error !== unknown &&
+      (answer.error === unknown || (answer === strict && vague.test(strict.error!)))
+    )
+      answer = { ...p, heard: say }
+  }
+  for (const say of [...(named ? [input] : []), ...rephrase(w, input, target)]) {
+    const p = consider(say)
+    if (p) return p
+  }
+  const near = answer.error === unknown && resemble(input)
+  const guess = near && consider(near)
+  if (guess) return guess
+  // Asking for a person only helps when the wish was about one.
+  const personal = /\b(?:him|her|he|she|this|that)\b/i.test(input)
+  return answer === strict && vague.test(strict.error) && !personal ? reject(unknown) : answer
+}
+
+/** Read the scope of a command, interpret what remains, then check that the two belong together. */
+function compile(w: World, input: string, target: Selection = {}): Plan {
   if (typeof input !== 'string' || !input.trim() || input.length > 240)
     return interpret(w, input, target, { days: 0 })
   let raw = input
@@ -506,6 +541,29 @@ function reading(message: string) {
     : `It speaks most clearly of ${sense(tenets, 2)}. ${clarity < 0.6 ? 'Much is left to interpretation.' : 'Its meaning is hard to mistake.'}`
 }
 
+/** The closest place, or the first town, where a power can be used after all. */
+function elsewhere(w: World, power: Power, ctx: Context, leeway: number, anywhere: boolean) {
+  const rank = progression(w).level
+  if (rank < power.level || !w.config.planet) return
+  if (power.scope === 'village' && anywhere) {
+    const v = w.villages.find((v) => !validate(power, contextOf(w, { village: v.id }), rank))
+    return v && contextOf(w, { village: v.id })
+  }
+  if (power.scope !== 'land' || !['Nature', 'Creation'].includes(domainOf(power))) return
+  const { x, z } = ctx.point
+  for (let r = 1; r <= leeway; r += r < 9 ? 1 : 3)
+    for (let i = 0, n = Math.min(28, 8 * r); i < n; i++) {
+      const a = (2 * Math.PI * i) / n
+      const point = {
+        x: wrap(Math.round(x + r * Math.cos(a)), w.config.size),
+        z: Math.round(z + r * Math.sin(a)),
+      }
+      if (!tile(w, point)) continue
+      const there = contextOf(w, { point })
+      if (!validate(power, there, rank)) return there
+    }
+}
+
 function interpret(w: World, input: string, target: Selection, scope: Scope): Plan {
   function issue(op: Op, title: string, description: string): Plan {
     const policy = policyOf(op)
@@ -534,6 +592,9 @@ function interpret(w: World, input: string, target: Selection, scope: Scope): Pl
   // location-based verbs can consume coordinates. Never redirect a world law.
   if (!/^(?:tell|teach|say to|speak to|whisper to|message) /i.test(raw))
     raw = raw.replace(/[.!?]+$/, '').trim()
+  // Someone who points at nothing leaves the place to us. A tapped tile allows a little leeway.
+  const anywhere = !Object.values(target).some((x) => x !== undefined)
+  let leeway = target.point ? 9 : 48
   // Catalog powers accept a place or a name after their phrase.
   const aimed = lookup(raw) ? undefined : splitTarget(raw)
   if (aimed) {
@@ -547,6 +608,7 @@ function interpret(w: World, input: string, target: Selection, scope: Scope): Pl
       const p = { x: +spot[1], z: +spot[2] }
       if (p.x < 0 || p.x >= w.config.size || !tile(w, p)) return reject('Choose coordinates on the map.')
       target = { point: p }
+      leeway = 0
       raw = aimed[0]
     } else if (towns.length || folk.length) {
       target = towns.length ? { village: towns[0].id } : { person: folk[0].id }
@@ -681,9 +743,16 @@ function interpret(w: World, input: string, target: Selection, scope: Scope): Pl
   }
   const power = lookup(raw)
   if (power) {
-    const ctx = contextOf(w, target)
+    let ctx = contextOf(w, target)
     const error = validate(power, ctx, progression(w).level)
-    if (error) return reject(error)
+    let moved = ''
+    if (error) {
+      const other = elsewhere(w, power, ctx, leeway, anywhere)
+      if (!other) return reject(error)
+      if (power.scope === 'land')
+        moved = ` This is the nearest suitable place, ${Math.round(gridDistance(w, ctx.point, other.point))} tiles away.`
+      ctx = other
+    }
     const { point, village, person, building } = ctx
     const subject = {
       land: `the land around (${point.x}, ${point.z})`,
@@ -699,7 +768,7 @@ function interpret(w: World, input: string, target: Selection, scope: Scope): Pl
         aim: { point, village: village.id, person: person?.id, building: building?.id },
       },
       power.phrase.replace(/ here$/, ''),
-      `This will affect ${subject}.`
+      (power.describe?.(ctx) ?? `This will affect ${subject}.`) + moved
     )
   }
   let s = raw
@@ -1068,9 +1137,7 @@ function interpret(w: World, input: string, target: Selection, scope: Scope): Pl
     )
   if (/revive|resurrect|restore.*civilization/.test(s))
     return reject('Resurrection is not supported. Restore a saved timeline or spawn new inhabitants.')
-  return reject(
-    'Unsupported command. Try a single action such as “Give 100 food” or “Stop rainfall for one year”.'
-  )
+  return reject(unknown)
 }
 
 function affected(w: World, p: Point, kind: 'forest' | 'mountain') {
@@ -1093,7 +1160,7 @@ function affected(w: World, p: Point, kind: 'forest' | 'mountain') {
 }
 
 const grievous =
-  /meteor|wildfire|flood|salt|blight|parch|destroy|confiscate|ruins|war$|burn the|erase|confuse|dictator|seal/i
+  /meteor|wildfire|flood|salt|blight|parch|destroy|confiscate|ruins|war$|burn the|erase|confuse|dictator|seal|shake the earth|lightning|plague|take this life|end every life/i
 /** Attitudes follow individual traits, not a universal morality score. */
 function witness(w: World, p: Person, op: Op, event: string): boolean {
   const skept = p.trait === 'Skeptical',

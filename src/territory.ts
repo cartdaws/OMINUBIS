@@ -93,7 +93,7 @@ function borders(w: World, towns: Map<Village, Person[]>) {
   }
 }
 
-function collapse(w: World, b: Building) {
+export function collapse(w: World, b: Building) {
   b.ruin = true
   b.progress = 0.35
   b.wear = 1

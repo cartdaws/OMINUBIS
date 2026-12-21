@@ -58,7 +58,7 @@ try {
   assert.match(await text('#panel'), /Rainfall\s*1×/)
   await close()
   await enter('invent an impossible command')
-  assert.match(await text('#panel'), /Unsupported/)
+  assert.match(await text('#panel'), /Not sure what you mean/)
   await close()
   await click('people')
   await p.locator('#search').fill('Elva Wilde')

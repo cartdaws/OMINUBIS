@@ -23,7 +23,7 @@ const sea = (t: Tile) => t.h <= 0 && !t.river
 
 // Keep structures, roads and village centers intact. A buffer also leaves room
 // to step away from the shore. Resolve every cell via tile(), including at ±180°.
-function reserve(w: World, center: Tile, radius: number) {
+export function reserve(w: World, center: Tile, radius: number) {
   const protectedTiles = new Set<Tile>()
   function protect(p: Point, buffer: number) {
     const dx = Math.abs(Math.round(p.x) - center.x)
