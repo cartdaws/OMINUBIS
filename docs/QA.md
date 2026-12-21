@@ -19,7 +19,7 @@ Run `npm ci` and `npm run build` from the source directory. For the browser and 
 | `npm run bench` | See [measurements](Simulation.md#performance). |
 | `npm run lab`, `npm run placebo` | See [experiments](Simulation.md#experiments-with-human-nature). |
 | `crowding.ts`, `rescue.ts` | Both completed with the outcome described below. |
-| `npm run test:history` | Ten founding pairs passed. The 1,000-year run has passed every check through year 400 and is still in progress. |
+| `npm run test:history` | Passed. Ten founding pairs and 1,000 years of one planet. |
 
 ## Every power, end to end
 
@@ -49,8 +49,14 @@ Ten empty worlds each received two people. Within three years all ten had a chil
 | 200 | 2,000 | 4,343 | 2,487 | 291 | 11,562 |
 | 300 | 2,000 | 6,616 | 4,760 | 311 | 11,763 |
 | 400 | 2,000 | 8,918 | 7,062 | 319 | 11,859 |
+| 500 | 1,996 | 11,338 | 9,486 | 319 | 11,850 |
+| 600 | 2,000 | 13,834 | 11,978 | 325 | 11,983 |
+| 700 | 2,000 | 16,316 | 14,460 | 325 | 12,175 |
+| 800 | 2,000 | 18,610 | 16,754 | 320 | 12,430 |
+| 900 | 2,000 | 20,887 | 19,031 | 323 | 12,572 |
+| 1,000 | 2,000 | 23,231 | 21,375 | 313 | 12,555 |
 
-The population reaches the 2,000-person limit during the second century and stays there. From then on that limit, not food or land, bounds growth, so experiments longer than about a century should start with fewer people.
+The population reaches the 2,000-person limit during the second century and stays there. From then on that limit, not food or land, bounds growth, so experiments longer than about a century should start with fewer people. The run took 39 minutes.
 
 ## The Mirren famine
 
