@@ -1,50 +1,75 @@
-# Genesis verification
+# OMINUBIS · Life verification
 
-Build 0.1.0 was checked with Node 24.22.3, TypeScript, Vite, Playwright and the system Chromium on a shared Linux cloud machine. All commands below run from the project directory after npm ci. Set CHROMIUM_PATH when Chromium lives somewhere other than /usr/bin/chromium.
+These checks use the 0.2.0 code in commit `400e579` on a shared two-vCPU Linux cloud host with Node 24.22.3, TypeScript, Vite, Playwright and Chromium. The [Genesis island capture](../screenshots/island.jpg) is retained for comparison. All other screenshots show the new version.
 
-## Results
+## Reproduce the checks
+
+Run `npm ci` and `npm run build` from the source directory. For the browser and rendering suites, leave `npm run preview -- --host 127.0.0.1 --port 3000 --strictPort` running in another terminal. Set CHROMIUM_PATH to your Chromium binary if it is outside /usr/bin/chromium. Set GAME_URL to override the server URL. The visual suites write JPEGs to screenshots. Live simulation during page load can change the opening day, weather and first events.
 
 | Check | Result |
 | --- | --- |
-| npm run build | Passed strict source type checking and production bundling. Separate game, Three.js core, WebGL and worker chunks. |
-| npm test | 30 tests passed. Covers determinism, terrain constraints, forecast parity and cancellation, parser rejection, intervention scope, nutrition, reproduction, inheritance, kinship, stasis, death, architecture, trade, farm yield, fire and food conservation. |
-| npm run test:storage | Passed in a temporary Chromium profile. Saved, reloaded, branched, overwrote, deleted and rejected missing keys. A 480-day worker result matched uninterrupted simulation. |
-| npm run test:browser | Passed a production playthrough at 1440×900 and touch emulation at 390×844. No uncaught page errors. See the six captures below. |
-| npm run standalone and npm run test:standalone | Passed. The browser received the one HTML document from an in-memory test origin with the network offline. It advanced a year in the embedded worker and saved locally with no external asset requests. The managed browser blocks navigation to file URLs, so double-click launch and storage from file URLs remain unverified. |
-| npm run bench | Nine generation and aging cases, from empty through 2,000 living residents. [Recorded table](Simulation.md). |
-| npm run test:history | Ten seeds tested with two spawned humans. All ten produced a birth and a completed house within three years. A separate 120,000-day simulation passed population, bounds, archive and resource checks after each century. |
-| node --import tsx tests/experiment.ts | Replayed four branches from a single century checkpoint. Results below. |
+| `npm run build` | Passed strict source type checking and production bundling. |
+| `npm test` | 59 passed, zero failed. Includes generation, geometry and picking around the longitude seam, climate replay, colonization, social behavior, inheritance, forecasting, construction, food accounting, trading and invalid commands. |
+| `npm run test:browser` | Passed on the production build. Started in orbit at 1440×900 and finished at 390×844 with touch input. No uncaught page errors. |
+| `npm run test:life` | Passed at 1180×820 and 390×844. Checked rejected names, live food costs, editing and confirming a species preview, saved identities, movement around the globe, landing, returning to space and mobile editor width. |
+| `npm run test:storage` | Passed in isolated Chromium. Legacy island and planetary snapshots matched uninterrupted play after 480 and 240 worker days respectively. The planet included a custom species and tracking list. Also tested save timing, branching, overwrite, list, deletion and a missing key. |
+| `npm run standalone` then `npm run test:standalone` | Passed. The browser received the single HTML file on an isolated test origin with networking offline. It advanced a year in its embedded worker and saved to IndexedDB with no external asset requests. |
+| `LOCAL_FILE=1 npm run test:standalone` | Direct file navigation blocked by the managed Chromium policy, ERR_BLOCKED_BY_ADMINISTRATOR. Double-click launch and file-origin persistence remain unverified here. |
+| `python3 play.py --no-browser --port 0` | Passed. The launcher bound to loopback and served HTML and referenced assets byte-for-byte from dist. The optional system browser auto-open was not exercised. |
+| `npm run bench` | Nine planet runs. See [measurements and model details](Simulation.md). |
 
-For browser and rendering checks, first serve the build in another terminal using npm run preview -- --host 127.0.0.1 --port 3000 --strictPort. Override GAME_URL to test another running build. The browser suite rewrites the screenshots. Simulation time runs during the opening view, so capture timing and the first events visible can vary.
+## From orbit to one family
 
-### What the playthrough did
+The production playthrough picked a surface tile from the globe, landed, returned to orbit, previewed and canceled a drought, and tried an unsupported command. It found Elva Wilde, tracked her, changed her strength and saved a timeline. In a separate empty Elysium planet, two spawned humans formed a family. After 1,200 days the browser displayed four people. The tracked founder's family tree showed two children. The test verified the housing and food report, rewound to two residents, compared timelines and restored the 144-resident save with its tracking list intact.
 
-After pausing the initial 48-person village, the test previewed a year of drought, canceled and checked the original rainfall. It tried an unsupported command, searched for Alba, inspected a resident, edited her strength, confirmed and saved the branch. It created an empty Elysium island, spawned a pair and skipped ten years. The browser showed four residents and a house. It verified the food report, rewound to two residents, compared saved and current worlds and reloaded Aetheria with 48 residents. Touch input opened the people list, selected a resident, zoomed and selected the wild pair preset.
+A separate playthrough designed a new species named Nerine. Moving twice as fast, eliminating the need for sleep and shifting thermal preference by −30 °C raised baseline food demand to 151%. The test verified that editing the preview preserved the choices. After confirmation it searched for the two new residents, pinned a founder, saved, advanced a year, restored the branch and visited the tracked founder.
 
-[Island](../screenshots/island.jpg) · [Village](../screenshots/village.jpg) · [Inhabitant](../screenshots/inhabitant.jpg) · [Drought preview](../screenshots/forecast.jpg) · [Creation](../screenshots/creation.jpg) · [Phone](../screenshots/mobile.jpg)
+[Orbit](../screenshots/planet.jpg) · [Village](../screenshots/village.jpg) · [Inhabitant](../screenshots/inhabitant.jpg) · [Family](../screenshots/family.jpg) · [Species](../screenshots/species.jpg) · [Founder](../screenshots/founder.jpg) · [Drought preview](../screenshots/forecast.jpg) · [Creation](../screenshots/creation.jpg) · [Phone](../screenshots/mobile.jpg) · [Phone editor](../screenshots/mobile-species.jpg)
 
-## Investigating the long-run collapse
+## One thousand years
 
-The untouched Elysium village grew from 48 to 374 people in the first 100 years. Construction had reached 33 buildings including 14 farms. At elapsed day 12,820, stores were down to 51.7 rations for 405 people. Ten days later all 406 inhabitants exceeded 50 hunger. At day 12,840 only one worker still met the age and health threshold for farm labor. Total harvest was five rations. Ten days later harvest was zero. The last death occurred on elapsed day 12,858. All 516 people ever alive were accounted for, including 468 births. The remaining centuries simulated an uninhabited ecosystem. Completing the millennium took 22.3 seconds in this run.
+Run `npm run test:history`. Ten empty worlds with different seeds each received two humans. Within three years all ten produced a child and completed a house. A separate default Elysium planet with 144 starting residents ran for 120,000 days without interventions. It passed checks on population accounting, death records, resource bounds, living health, memory length and history limits at every century. This run took 642 seconds of wall time on the shared host. The checks cover the retained state, while the event feed shows only the last 300 records.
 
-The shortage and loss of labor follow the model. Universal proportional rationing and the single farm labor threshold may synchronize the health collapse too strongly. More varied reserves, household responses and migration are research and gameplay priorities. The outcome remains reproducible for investigation.
+| Years elapsed | Living | Births | Deaths | Buildings | State KiB |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 100 | 575 | 1,249 | 818 | 133 | 8,556 |
+| 200 | 388 | 1,763 | 1,519 | 133 | 8,335 |
+| 300 | 368 | 2,209 | 1,985 | 133 | 8,323 |
+| 400 | 355 | 2,657 | 2,446 | 133 | 8,327 |
+| 500 | 366 | 3,102 | 2,880 | 133 | 8,367 |
+| 600 | 341 | 3,525 | 3,328 | 133 | 8,350 |
+| 700 | 287 | 3,863 | 3,720 | 133 | 8,282 |
+| 800 | 324 | 4,260 | 4,080 | 133 | 8,359 |
+| 900 | 389 | 4,714 | 4,469 | 133 | 8,479 |
+| 1,000 | 393 | 5,173 | 4,924 | 133 | 8,506 |
 
-| Intervention at day 12,000 | Living at day 13,200 | Food at day 13,200 |
-| --- | ---: | ---: |
-| None | 0 | 0 |
-| Give 10000 food | 0 | 0 |
-| Set fertility to 0.6 | 0 | 0 |
-| Set metabolism to 0.65 | 425 | 2,626.5 |
+Population peaked at 575 among the sampled centuries. Building count stayed at 133 from the first century onward. The current plot and development rules bound growth around the original sites. Long-term settlement expansion and migration are priorities for Civilization.
 
-These are four specific game histories. The lower metabolism branch still experienced extinction in a separate run to 200 years. A short-term benefit does not establish long-run stability. Branches begin with identical state but changes to behavior can alter later random draws. The model does not isolate one variable in a statistical sense.
+## The Mirren famine
+
+Run `node --import tsx tests/crowding.ts` and `node --import tsx tests/rescue.ts`. With 2,000 starting people the 384×192 Elysium planet sustained every resident for the first year. The 512×256 world lost 143 people in Mirren. The generator had found a tropical island with just 242 land cells among the nearest 33×33 cells. Only 15 centers passed basic terrain checks before accounting for building overlap and access. Mirren began with a well, a workshop and two houses. It had no farms.
+
+| Elapsed day | Living | Stored food | Gathered | Meals consumed | Mean hunger |
+|---:|---:|---:|---:|---:|---:|
+| 1 | 143 | 2,018 | 0 | 115 | 11 |
+| 41 | 143 | 804 | 157 | 137 | 11 |
+| 61 | 143 | 497 | 95 | 137 | 11 |
+| 71 | 143 | 0 | 52 | 52 | 40 |
+| 81 | 143 | 0 | 63 | 63 | 97 |
+| 91 | 53 | 0 | 19 | 19 | 100 |
+| 111 | 0 | 0 | 0 | 0 | — |
+
+Two branches began at day 60. By day 120, the control had no survivors. **Give 10000 food to Mirren** kept all 143 people alive with 330 rations left. A request for a farm at the center failed site validation. The gift buys time. The model does not yet move households to better land. Equal distribution of starting residents and shared rationing can exaggerate this risk. No special case for Mirren was added.
 
 ## Rendering and memory
 
-The target is 60 frames per second on a midrange desktop GPU at 1080p and 30 on a representative mobile GPU. Both remain unverified. The available Chromium renderer was ANGLE Vulkan SwiftShader, which executes graphics in software on the CPU. The following short samples include page work and graphics at 1120×680, with normal simulation speed. Run npm run test:render to repeat. Two warmup frames precede each twelve-frame sample. Heap samples exclude native graphics allocations.
+The available renderer was ANGLE Vulkan SwiftShader, which runs WebGL on the CPU. `npm run test:render` measured the live game at 1120×680, two warmup and twelve sample frames per mode. A background simulation shared CPU time. The heap column excludes native GPU allocations.
 
-| Setting | Frames per second | JS heap sample |
-| --- | ---: | ---: |
-| Auto | 0.91 | 10.9 MiB |
-| Performance | 2.73 | 14.9 MiB |
+| View | Setting | FPS | JS heap sample |
+| --- | --- | ---: | ---: |
+| Orbit | Auto | 1.78 | 51.3 MiB |
+| Orbit | Performance | 2.31 | 30.5 MiB |
+| Surface | Performance | 1.37 | 44.2 MiB |
+| Surface | Auto | 1.01 | 36.6 MiB |
 
-Software rendering was slow enough to impede camera movement. Hardware acceleration is recommended. Performance mode reduces pixel ratio, disables shadows and simplifies vegetation. The renderer uses instancing, chunk updates, lower-detail figures, crowded-scene frustum culling and paused-frame reuse. The current sample does not establish sustained performance or bound long-session memory use. Physical phones, hardware GPUs, Safari, other browsers and sustained audio playback still need testing.
+Software rendering was slow enough to impede camera motion. Hardware acceleration is recommended. The targets of 60 FPS at 1080p on midrange desktop GPUs and 30 FPS on mobile remain unverified. Mobile tests used touch emulation. Physical devices, Safari, sustained audio and long-session memory still need testing.

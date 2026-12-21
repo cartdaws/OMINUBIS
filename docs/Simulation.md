@@ -19,30 +19,35 @@ The history retains its last 720 samples and the chronicle its latest 300 events
 These are gameplay approximations. Coefficients and thresholds are tuned for short game years. No real-world prediction is implied.
 
 - **Root-zone water.** [FAO Irrigation and Drainage Paper 56, chapter 8](https://www.fao.org/4/x0490e/x0490e0e.htm) describes a water balance and increasing plant stress as soil dries. Here each cell holds 0–1 soil water. Wet days and adjacent rivers replenish it. Water is lost faster on warmer days and when the soil is wet. Excess drains away. Temperature and moisture limit local forage production, uneaten food spoils under severe stress, and dry farms yield less. Wells and irrigation partially offset crop stress. Neither aquifers nor river discharge are depleted.
-- **Weather.** A single seasonal band applies to the whole map. Temperature varies sinusoidally by ±9 °C and drops 0.9 °C per tile elevation above the first land tier. Each day has a 69% chance of a fresh wet/dry draw. A baseline draw has an 18% chance of rain. Doubling rainfall doubles that probability. Zero rainfall always dries the weather. There is no atmospheric circulation model.
+- **Planetary geography.** The generator samples seeded 3D noise on unit-sphere directions. Latitude-weighted sea level determines ocean area. A breadth-first coast distance guides drainage and lake formation. Camps score sites on connected landmasses, terrace nearby land and try to reserve plots. A suitable central point does not guarantee enough buildable plots for every starting population. Grid cells shrink toward the poles in orbit. The local diorama uses square cells everywhere. Transport uses great-circle length with terrain sampled along an interpolated, longitude-wrapped route.
+- **Weather.** The baseline varies with elevation, latitude and the season. Seasonal departures reverse sign across the equator. The calendar is northern. Temperature falls 0.9 °C per land tier. Rain combines regional wet days with broad wet spells. Regions of 8×8 cells around settlements get daily water and forage updates. Distant regions integrate eight days at a time on staggered schedules, with mean precipitation for skipped days. Local weather and forecasts follow world time independently of camera position. The older island model retains a single seasonal band. Atmospheric circulation and ocean currents are outside this model.
 - **Fire.** The [US National Park Service](https://www.nps.gov/articles/wildland-fire-behavior.htm) describes the effects of heat, moisture and contiguous fuels. [OSHA](https://www.osha.gov/etools/shipyard/ship-repair/confined-spaces/oxygen-deficient) identifies oxygen enrichment as a fire risk. In the game heat and oxygen influence ignition, soil water acts as a proxy for fuel moisture, and a bounded neighbor search burns adjacent dry woodland. A fire consumes local trees and forage, reducing the timber available for settlement work. The spread radius and oxygen response are stylized. Smoke, wind-borne embers and fire damage to structures are outside this model.
 
 ## Performance
 
 Run `npm run bench` for generation and simulation measurements. The table records one run under Node v24.22.3 on a shared AMD EPYC 9V74 cloud VM. Timings include garbage collection and may reflect concurrent work on this host. Other hardware and seeds will vary. The script first warms up with a default year. Each row then starts fresh with seed Elysium, wild starts for 0 and 2, village starts otherwise. State size is the byte length of a V8 serialization at the end of the run. Total browser memory also includes live objects, rendering, copies and caches.
 
-| Side in tiles | Start | Years | Generate ms | Advance ms | ms/day | End | Births | Deaths | Buildings | Final KiB |
+| Planet grid | Start | Years | Generate ms | Advance ms | ms/day | End | Births | Deaths | Buildings | Final KiB |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-|64|0|1|12.2|9|0.073|0|0|0|0|386|
-|64|2|1|3.8|22|0.186|3|1|0|2|389|
-|64|48|1|8.9|33|0.277|49|1|0|22|417|
-|64|500|1|41.8|187|1.56|504|4|0|96|666|
-|64|1000|1|78.2|219|1.822|1007|7|0|96|917|
-|64|2000|1|44.6|370|3.087|514|0|1486|96|742|
-|96|2000|1|110.9|415|3.458|2000|0|0|253|1895|
-|64|2|100|4.4|1030|0.086|0|5|7|4|431|
-|64|48|100|7.5|4587|0.382|374|421|95|33|735|
+|384×192|0|1|552.6|479|3.988|0|0|0|0|7571|
+|384×192|2|1|424|45|0.376|3|1|0|2|7574|
+|384×192|144|1|364.7|456|3.803|146|2|0|72|7785|
+|384×192|500|1|562.1|1105|9.206|506|6|0|220|8325|
+|384×192|1000|1|761.3|1768|14.736|1013|13|0|350|9016|
+|384×192|2000|1|931.5|2732|22.769|2000|0|0|436|10267|
+|512×256|2000|1|1413.1|3743|31.195|1857|0|143|468|16010|
+|384×192|2|100|189|6293|0.524|0|4|6|5|7614|
+|384×192|144|100|219.1|112197|9.35|575|1249|818|133|8556|
 
-Two founders established a settlement during their first year. Their descendants lacked unrelated partners and the family eventually died out. Introducing newcomers can help. The default settlement sustained multiple generations. At 2,000 on the smaller map, building plots and forage became scarce and famine followed. Try the 96×96 map for that start. These examples show outcomes of particular configurations. Long-term viability depends on local resources, weather, available land and human choices.
+The timings include shared CPU contention from concurrent browser and simulation tests. Use these samples to size the workload. Differences among short runs are noisy. The two founders established a settlement during year one. Their descendants lacked unrelated partners and that population eventually died out. Introducing newcomers can help. On the largest grid, one crowded settlement ran out of provisions. See [the branch experiment](QA.md#the-mirren-famine).
 
-The current limit is 2,000 living people. The engine updates each person and land tile daily. It does not model a million inhabitants, and large skips can be slow. Initial performance budgets for normal speed are under 8 ms per simulation day on desktop and 15 ms on mobile. Real device validation, long-run heap profiling, and higher population scaling remain future work. The next steps are indexing resources spatially, splitting the map into active regions, and comparing lower-frequency household and cohort updates with full individual runs. Family records and persistent souls can accumulate beyond the living population cap.
+The current limit is 2,000 living people. Live simulation updates each resident daily. The initial performance budgets for normal speed are 8 ms per day on desktop and 15 ms on mobile. The stress cases exceed those budgets on the test host. Longer skips run on a worker with cancellation. Family and afterlife archives can accumulate beyond the living population cap. The next scaling steps are household and cohort updates with identity-preserving transitions, worker forecasts and direct testing on physical devices.
 
 ## Biology and social systems
+
+Newly designed species share a body template and vary in five numerical genes. For a baseline adult, demand is metabolism multiplied by 1 + 0.55 × (stature − 1) + 0.22 × (speed − 1) + 0.2 × (1 − sleep need) + 0.003 × absolute thermal shift. The editor reports this before individual variation, childhood or pregnancy adjustments. The traits and coefficients are invented gameplay rules. Positive thermal shift favors warmth. The template remains fixed after creation. Genetic commands can change inherited values for current individuals.
+
+Each planet resident has seeded preferences, an ambition, empathy, curiosity and sociability. Work practice has diminishing returns. A more experienced neighbor can teach a skill. Social contacts use four-tile spatial bins and a bounded candidate search. A directed list keeps up to twelve social ties per person. A close loss can change faith, memories, grief and activity. Family links use IDs outside this list, so losing a contact does not remove a relative. Kinship prevents parent-child and sibling pairings. More distant ancestry is visible in the family tree but does not currently bar a pairing. The model has no individual consciousness.
 
 The following sources inform qualitative relationships. They do not validate the game coefficients. Physiology, collective behavior and institutional choices are compressed into a small number of rules.
 
