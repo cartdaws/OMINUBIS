@@ -1,3 +1,4 @@
+import { dread } from './disasters'
 import { company, mouths } from './biology'
 import { leaning } from './doctrine'
 import { fields, housing } from './eras'
@@ -76,7 +77,7 @@ export function setting(w: World, v: Village, people: Person[]): Setting {
   const n = people.length || 1
   return {
     beds: clamp(housing(v, w.buildings) / n),
-    safety: clamp(v.stability / 70) * (v.society?.wars.length ? 0.5 : 1),
+    safety: clamp(v.stability / 70) * (v.society?.wars.length ? 0.5 : 1) * (1 - dread(w, v)),
     // Parents hold their children's coins, so only adults compare purses.
     coins:
       people.reduce((sum, p) => sum + (p.coins ?? 0), 0) /

@@ -22,6 +22,18 @@ import {
 import { read, sense, teach } from './doctrine'
 import type { Context, Power } from './edict'
 import { embodied, incarnate, incarnation, speak } from './presence'
+import { readCalamity, type Recipe } from './calamity'
+import {
+  closest,
+  foretell,
+  hindrance,
+  ongoing,
+  raging,
+  soothe,
+  suitable,
+  unleash,
+  whim,
+} from './disasters'
 import { locate, rephrase, resemble } from './phrasing'
 import { about, domainOf, lookup, validate } from './powers'
 import { founders } from './species'
@@ -93,12 +105,24 @@ type Act =
   | { kind: 'move'; building: number; point: Point }
   | { kind: 'road'; from: number; to: number }
   | { kind: 'lift'; decree: number }
+  | { kind: 'disaster'; point: Point; recipe: Recipe }
+  | { kind: 'calm'; hazard: number }
   | { kind: 'power'; phrase: string; aim: Aim; towns?: number[] }
   | { kind: 'bless' | 'heal' | 'smite' | 'reveal'; person?: number }
 
 type Policy = { level: number; systems: string[]; risks: string }
 // The compiler only emits the operations below. There is no evaluation of player text.
 const registry: Record<Exclude<Act['kind'], 'power'>, Policy> = {
+  calm: {
+    level: 1,
+    systems: ['Weather', 'Land'],
+    risks: 'What it has already done remains.',
+  },
+  disaster: {
+    level: 1,
+    systems: ['Land', 'Weather', 'Bodies', 'Buildings'],
+    risks: 'It harms whoever is in its way. Survivors run, shelter, mourn and rebuild as they see fit.',
+  },
   utter: {
     level: 1,
     systems: ['Conversation', 'Belief', 'Trust'],
@@ -350,8 +374,138 @@ const audible = ['bless', 'heal', 'smite', 'reveal', 'genetics', 'immortal', 'no
 const lasting = ['power', 'freeze', 'stasis', 'disease', 'afterlife', 'immortal', 'noSleep', 'prophet']
 
 /** Understand a command as written, or find the nearest exact command that says the same. */
+/** “Stop the storm”: end the one that is meant, if it is under way. */
+function calming(w: World, input: string, target: Selection): Plan | undefined {
+  const said = input
+    .trim()
+    .match(
+      /^(?:please )?(?:stop|end|calm|cancel|remove|undo|put out|extinguish) (.+?)(?: at \(?(\d+)\s*,\s*(\d+)\)?)?[.!?]*$/i
+    )
+  if (!said || !ongoing(w).length) return
+  const at = said[2] ? { x: +said[2], z: +said[3] } : contextOf(w, target).point
+  const h = raging(w, said[1], at)
+  if (!h) return
+  const policy = registry.calm
+  return {
+    title: 'Calm ' + h.name,
+    description: `It ends now, ${h.end - w.day} day${h.end - w.day === 1 ? '' : 's'} early.`,
+    risks: policy.risks,
+    systems: policy.systems,
+    op: { kind: 'calm', hazard: h.id },
+    day: w.day,
+    rng: w.rng,
+    nextId: w.nextId,
+    revision: revision(w),
+  }
+}
+/** Places named by what they are: the nearest sea, wood or height. */
+const grounds: [RegExp, (t: World['tiles'][number]) => boolean][] = [
+  [
+    / (?:in|into|at|on|under|out at|off) (?:the )?(?:sea|ocean|open sea|open ocean|deep)$/i,
+    (t) => t.h < -2,
+  ],
+  [/ (?:in|on|over) (?:the )?(?:woods?|forest|jungle|trees)$/i, (t) => t.trees > 1],
+  [/ (?:in|on|over) (?:the )?(?:mountains?|hills?|peaks?)$/i, (t) => t.h >= 7],
+]
+
+/** “A giant tornado of fire on Vesper for 3 days”: any disaster at all, wherever it is wanted. */
+function catastrophe(w: World, input: string, target: Selection): Plan | undefined {
+  if (!w.config.planet) return
+  if (
+    /^(?:end|destroy|kill|ruin|doom) (?:the |this )?(?:whole |entire )?(?:world|planet|earth)[.!]*$/i.test(
+      input.trim()
+    )
+  )
+    input = 'apocalypse'
+  // Asking for less of something is never a wish for more of it.
+  if (
+    /^(?:please )?(?:prevent|stop|avoid|no|don'?t|do not|never|end|protect|save|undo|remove|calm|cancel|without|survive|less|fewer|reduce|put out|extinguish)\b/i.test(
+      input.trim()
+    )
+  )
+    return calming(w, input, target)
+  // A command that names a power outright keeps to it, even when it cannot be done there.
+  const older = /^(?:Flood the lowlands|Start a wildfire)/
+  const said = input.trim().replace(/[.!?]+$/, '')
+  const power = lookup(said) ?? lookup(splitTarget(said)?.[0] ?? '')
+  if (power && !older.test(power.phrase)) return
+  const timed = readDuration(input.replace(/[.!?]+$/, '').trim())
+  const raw = (timed?.rest ?? input).trim()
+  // Where it is wanted may follow: over a town, or at coordinates.
+  let text = raw,
+    at = target
+  const spot = raw.match(/ (?:at|on|near|over) (?:tile )?\(?(\d+)\s*,\s*(\d+)\)?$/i)
+  if (spot) {
+    text = raw.slice(0, spot.index)
+    at = { point: { x: +spot[1], z: +spot[2] } }
+  } else
+    for (const v of w.villages) {
+      const m = raw.match(
+        new RegExp(
+          `^(.+?) (?:on|over|in|at|near|to|into|onto|across|around|toward|towards|above|upon|against|for) ${v.name}$`,
+          'i'
+        )
+      )
+      if (!m) continue
+      text = m[1]
+      at = { village: v.id }
+      break
+    }
+  for (const [words, fits] of grounds) {
+    if (spot || !words.test(text)) continue
+    const from = contextOf(w, at).point
+    const near = closest(w, from, 60, fits)
+    if (!near) return reject('There is no such place near here.')
+    text = text.replace(words, '')
+    at = { point: { x: near.x, z: near.z } }
+    break
+  }
+  if (
+    /^(?:burn|set fire to|ignite|torch)(?: down)?(?: (?:this|that|the))? (?:town|city|village|place|land|area|forest|trees|woods|it|everything)(?: down)?$/i.test(
+      text
+    )
+  )
+    text = 'wildfire'
+  const fate =
+    /^(?:(?:send|spawn|make|create|cause|bring|surprise (?:me|them) with|start|unleash|trigger) )?(?:an?y? |some |the )?(?:random |surprise |natural |terrible |any )*(?:disaster|catastrophe|calamity)(?: here)?$/i.test(
+      text
+    )
+  const recipe = fate ? whim(w) : readCalamity(text)
+  if (!recipe) return
+  if (timed) {
+    if (!(timed.days >= 1 && timed.days <= 1200))
+      return reject('A disaster can last from 1 day to 10 years.')
+    recipe.days = timed.days
+  }
+  // Exact coordinates are kept to. Otherwise it goes to the nearest place where it can happen.
+  const here = contextOf(w, at).point
+  const point = spot ? here : suitable(w, recipe, here)
+  const error = hindrance(w, recipe, point)
+  if (error) return reject(error)
+  const policy = registry.disaster
+  return {
+    title: recipe.label[0].toUpperCase() + recipe.label.slice(1),
+    description: foretell(w, recipe, point),
+    risks: policy.risks,
+    systems: policy.systems,
+    op: { kind: 'disaster', point, recipe },
+    day: w.day,
+    rng: w.rng,
+    nextId: w.nextId,
+    revision: revision(w),
+  }
+}
+
 export function plan(w: World, input: string, target: Selection = {}): Plan {
   const strict = compile(w, input, target)
+  // Older commands share a few names with disasters. Asked for by name, the disaster comes.
+  const older =
+    strict.op?.kind === 'power' && /^(?:Flood the lowlands|Start a wildfire)/.test(strict.op.phrase)
+  const exact = older && lookup(input)?.phrase.toLowerCase() === input.trim().toLowerCase()
+  if ((strict.error || (older && !exact)) && typeof input === 'string' && input.length <= 240) {
+    const wrath = catastrophe(w, input, target)
+    if (wrath) return wrath
+  }
   if (!strict.error || typeof input !== 'string' || !input.trim() || input.length > 240) return strict
   const named = locate(w, input)
   if (named) ({ text: input, target } = named)
@@ -1178,7 +1332,9 @@ function witness(w: World, p: Person, op: Op, event: string): boolean {
   const skept = p.trait === 'Skeptical',
     devout = p.trait === 'Devout'
   const harmful =
-    (op.kind === 'power' && grievous.test(op.phrase)) ||
+    (op.kind === 'power' &&
+      (grievous.test(op.phrase) || domainOf(lookup(op.phrase)!) === 'Disasters')) ||
+    (op.kind === 'disaster' && !['plenty', 'beauty', 'coins'].includes(op.recipe.matter)) ||
     op.kind === 'smite' ||
     (op.kind === 'rain' && op.value === 0)
   const aid = ['heal', 'provision', 'bless', 'prophet'].includes(op.kind)
@@ -1268,6 +1424,12 @@ export function enact(w: World, plan: Plan, strict = true): void {
         ? w.people.filter((p) => p.village === village.id)
         : w.people
   switch (op.kind) {
+    case 'disaster':
+      unleash(w, op.recipe, op.point)
+      break
+    case 'calm':
+      soothe(w, op.hazard)
+      break
     case 'rain':
     case 'temperature':
     case 'oxygen': {
@@ -1393,7 +1555,9 @@ export function enact(w: World, plan: Plan, strict = true): void {
   const seen = 'area' in op && op.area ? recipients.filter((p) => within(w, op.area!, p)) : recipients
   for (const p of op.kind === 'lift' ? [] : seen) {
     if (p.frozen || w.villages.find((v) => v.id === p.village)?.frozen) continue
-    if ('point' in op && worldDistance(w, point ?? op.point, p) > 10) continue
+    // A catastrophe is seen from further off than a small wonder.
+    const seen = op.kind === 'disaster' ? 12 + 6 * op.recipe.power : 10
+    if ('point' in op && worldDistance(w, point ?? op.point, p) > seen) continue
     if (op.kind === 'road' && p.village !== op.from && p.village !== op.to) continue
     if (witness(w, p, op, event)) accepted.push(p)
   }

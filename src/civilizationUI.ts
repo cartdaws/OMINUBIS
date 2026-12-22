@@ -29,6 +29,7 @@ const emblems: Record<Domain, Icon> = {
   Presence: 'Eye',
   Architect: 'Hammer',
   Beyond: 'Ghost',
+  Disasters: 'Zap',
 }
 export type Page = Domain | 'Essentials'
 

@@ -239,6 +239,7 @@ class Architecture {
     if (!open) return
     for (let dz = -1; dz <= 1; dz++)
       for (let dx = -1; dx <= 1; dx++) if (height(w, { x: p.x + dx, z: p.z + dz }) !== y) return
+    this.lit.push({ x, z: p.z })
     const [dx, dz] = open
     b.at(x + dx * 0.62, y, p.z + dz * 0.62, Math.atan2(-dx, -dz))
     b.box(0, 0.05, 0, 0.2, 0.1, 0.2, grey)
@@ -255,6 +256,7 @@ class Architecture {
     this.shine(0, 0.066, 0.3)
   }
   private w?: World
+  private lit: Point[] = []
   /** Tiles built on, where no post may stand. */
   private taken = new Set<number>()
   random() {
@@ -304,7 +306,9 @@ class Architecture {
             i === 0 ? 0xcc965a : 0xf2c987
           )
         }
-        if (mix(p.x, p.z) < 0.24) this.lantern(w, p, x, y)
+        // Lanterns keep their distance, or their light would pile up into glare.
+        if (mix(p.x, p.z) < 0.3 && this.lit.every((q) => Math.hypot(q.x - x, q.z - p.z) > 4.5))
+          this.lantern(w, p, x, y)
       }
   }
   /** One tile of bridge. Rails follow the crossing, and posts stand in the water. */
@@ -342,7 +346,7 @@ class Architecture {
         1,
         0.4,
         1,
-        new T.Color([0xe6d3a0, 0xdcc48d, 0xf0dfb2, 0xd0bd92][Math.floor(this.random() * 4)])
+        new T.Color([0xe6d3a0, 0xe0cc99, 0xead9a9, 0xdcc896][Math.floor(this.random() * 4)])
           .lerp(new T.Color(0x0c4a72), deep)
           .getHex()
       )
@@ -996,6 +1000,9 @@ export class Props {
       left.set(p.village, n - 1)
     }
   }
+  /** Leave buildings as they were drawn, and show these people, until a disaster has struck. */
+  hold = false
+  crowd?: Person[]
   /** The body the player is steering, drawn where the player put it. */
   steer?: { id: number; x: number; z: number; angle: number; moved: number }
   /** A figure not to draw: the one whose eyes the camera looks through. */
@@ -1399,7 +1406,7 @@ export class Props {
       Math.floor(w.day / 15),
       w.buildings.length,
     ].join('.')
-    if (reset || revision !== this.revision) {
+    if (reset || (revision !== this.revision && !this.hold)) {
       this.revision = revision
       this.houses.clear()
       this.lamps.clear()
@@ -1475,7 +1482,7 @@ export class Props {
     }
     this.visible.clear()
     if (level > 0.72) this.caravans(w, n, center)
-    for (const p of w.people) {
+    for (const p of this.crowd ?? w.people) {
       const x = imageX(n, p.x, center.x)
       const selected = selection?.person === p.id
       if (!selected && this.steer?.id !== p.id) {

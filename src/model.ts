@@ -13,6 +13,7 @@ import type { Doctrine } from './doctrine'
 import type { Avatar, Incarnation, Presence } from './presence'
 import type { Annal, Tally } from './annals'
 import type { Belief, Beyond } from './beyond'
+import type { Disasters } from './disasters'
 import { note } from './annals'
 // Serializable deterministic state. One tile is one render unit, +z points south.
 // Day 0 = spring 1, year 1. One compressed year = 120 days.
@@ -26,6 +27,9 @@ export type Tile = Point & {
   river: boolean
   /** A deck that lets walkers cross water. */
   bridge?: boolean
+  /** The day lava here turns solid, and the day this ground last burned. */
+  lava?: number
+  burnt?: number
   biome?: 'ice' | 'desert' | 'steppe' | 'forest' | 'grass' | 'tundra' | 'tropic'
 }
 // integer h, sea at 0. h>=1 is land. trees integer 0..3, fertility and moisture 0..1, food 0..100.
@@ -45,6 +49,8 @@ export type Config = {
   population: number
   start: 'wild' | 'village'
   mode: 'free' | 'progression'
+  /** How often nature brings its own disasters. 0 is never, 1 is ordinary. */
+  unrest?: number
   /** Premises that hold from the first day. */
   nature?: Partial<Nature>
 }
@@ -174,6 +180,8 @@ export type World = {
   annals?: Annal[]
   /** The rules of death you have set: realms, return and voices. See beyond.ts. */
   beyond?: Beyond
+  /** Disasters under way, and the marks of old ones. See disasters.ts. */
+  disasters?: Disasters
   tally?: Tally
   config: Config
   day: number
@@ -248,6 +256,7 @@ export const planetDefaults: Config = {
   size: 384,
   water: 0.62,
   population: 144,
+  unrest: 1,
 }
 export const wrap = (x: number, n: number) => ((x % n) + n) % n
 export function worldDistance(w: World, a: Point, b: Point) {

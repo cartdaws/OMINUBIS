@@ -581,7 +581,10 @@ function camps(w: World, coast: Float32Array, basins: Int32Array, bank: Float32A
         const t = w.tiles[(site.z + dz) * n + wrap(site.x + dx, n)]
         if (!t || t.h < 2) continue
         const wild = ramp(r - 1, r + 4, Math.max(Math.abs(dx), Math.abs(dz)) + 0.12 * Math.hypot(dx, dz))
+        const was = t.h
         t.h = Math.round(mix(3, t.h, wild))
+        // Ground lowered from a frozen height is no longer frozen.
+        if (t.h < was && t.biome === 'ice' && t.h < 9) t.biome = 'tundra'
         if (rand() > wild && rand() > forest * 0.08) t.trees = 0
       }
   }

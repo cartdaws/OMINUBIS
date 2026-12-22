@@ -25,7 +25,7 @@ Run `npm ci` and `npm run build` from the source directory. For the browser and 
 
 ## Every power, end to end
 
-`tests/powers.test.ts` prepares the circumstances each of the 223 catalog powers needs, then types its name as a player would. Each must plan, commit, change the world beyond the announcement, and leave a valid world after twelve more days. The 138 powers from before version 0.3 are counted separately so none can quietly disappear. Previews are checked for purity and against real ticks. Every available town power is also aimed at a town by name.
+`tests/powers.test.ts` prepares the circumstances each of the 265 catalog powers needs, then types its name as a player would. Each must plan, commit, change the world beyond the announcement, and leave a valid world after twelve more days. The 138 powers from before version 0.3 are counted separately so none can quietly disappear. Previews are checked for purity and against real ticks. Every available town power is also aimed at a town by name.
 
 ## Everyday wording
 
@@ -122,6 +122,25 @@ Ten empty worlds each received two people. Within three years all ten had a chil
 | 1,000 | 2,000 | 23,545 | 21,689 | 302 | 12,800 |
 
 The population reaches the 2,000-person limit during the second century and stays there. From then on that limit, not food or land, bounds growth, so experiments longer than about a century should start with fewer people. The run took 65 minutes.
+
+## Disasters
+
+Checked on 0.6.0, where all 225 unit tests, 18 power checks and 11 browser suites passed. `tests/disasters.test.ts` has twelve tests: reading ordinary words, places and lengths, calming one disaster by name, volcano cones and later fertility, how far a tsunami reaches, running and sheltering, distrust that fades with memory, spreading fire, kind things falling, exact replay without touching the world's luck, natural rates, and worlds saved before disasters existed. `npm run test:disasters` drives the preview, warnings, disasters page, calming and settings in a browser at two sizes.
+
+A hundred years on four seeds, with ordinary natural disasters, against 0.5.4 without them:
+
+| Seed | People after 100 years, 0.6.0 | 0.5.4 | Deaths from disasters |
+| --- | --- | --- | --- |
+| alpha | 1,695 | 1,765 | 37 drowned |
+| beta | 1,556 | 1,519 | 19 drowned, 1 of cold |
+| gamma | 1,242 | 1,669 | 28 meteors, 4 burned, 3 of heat or exposure |
+| delta | 1,666 | 1,933 | 2 drowned, 1 of heat |
+
+Starvation also changed, from 0 to 351 in delta and from 247 to 186 in gamma. Four seeds are too few to say how much of that comes from disasters.
+
+On Radeon integrated graphics at 1366×768, the median frame stayed at 16.7 ms with twelve disasters around one town. The 95th percentile was 17.0 ms and the worst frame 67 ms. Three random players with disasters among their commands made 507 actions without an error. A preview now opens in 4 to 19 ms and its estimate follows within 0.3 seconds. The whole wait used to come before anything appeared.
+
+Pictures found faults the tests did not: wildfires died after two or three trees, an eclipse barely darkened the day, locusts were too small to see, and storm clouds hid the town up close. All four are fixed. The sounds of disasters have not been listened to.
 
 ## The Mirren famine
 

@@ -440,6 +440,77 @@ svg {
   filter: drop-shadow(0 0 6px #9fc1ffaa);
 }
 
+/* ——— Warnings: what is raging, and where ——— */
+#perils {
+  position: absolute;
+  top: calc(var(--edge) + 66px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 8px;
+  pointer-events: none;
+}
+#perils .peril {
+  position: static;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 14px 7px 11px;
+  text-align: left;
+  font-size: 13px;
+  white-space: nowrap;
+  pointer-events: auto;
+}
+.peril .i {
+  color: #ff9d7a;
+}
+.peril small,
+.raging > small {
+  display: block;
+  font-size: 11px;
+  opacity: 0.75;
+}
+.raging {
+  margin-bottom: 14px;
+}
+.raging > small {
+  margin: 4px 2px 8px;
+}
+.dialog #perils {
+  visibility: hidden;
+}
+/* Room for the estimate, so that nothing jumps when it arrives. */
+#forecast {
+  min-height: 236px;
+}
+/* On the globe, where one is raging. */
+.omen {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+.omen:before {
+  content: '';
+  position: absolute;
+  inset: -7px;
+  border: 2px solid #ff9d7a;
+  background: #ff6a3d66;
+  animation: omen 1.5s ease-out infinite;
+}
+@keyframes omen {
+  from {
+    transform: scale(0.5) rotate(45deg);
+    opacity: 1;
+  }
+  to {
+    transform: scale(1.8) rotate(45deg);
+    opacity: 0;
+  }
+}
+
 /* ——— Chronicle ——— */
 #events {
   left: var(--edge);
@@ -671,7 +742,7 @@ svg {
   pointer-events: none;
 }
 #toast {
-  top: 112px;
+  top: 142px;
   z-index: 10;
   text-align: center;
   width: max-content;
@@ -1315,6 +1386,20 @@ button:active {
   }
 }
 @media (max-width: 800px) {
+  #perils {
+    top: 120px;
+    left: 10px;
+    right: 10px;
+    transform: none;
+    flex-wrap: wrap;
+  }
+  #perils .peril {
+    padding: 5px 11px 5px 8px;
+    font-size: 12px;
+  }
+  .drawer #perils {
+    visibility: hidden;
+  }
   :root {
     --edge: 10px;
   }

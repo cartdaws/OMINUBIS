@@ -399,11 +399,17 @@ function patch(
       seed = (baseSeed ^ Math.imul(0xb5297a4d, i)) >>> 0
       const y = t.h * RISE
       const autumn = season === (w.config.planet && z >= n / 4 ? 0 : 2)
+      // Lava cools black. Burned ground greens over in most of two years.
+      const charred = t.burnt === undefined ? 0 : clamp(1 - (w.day - t.burnt) / 216)
       const snow =
-        t.biome === 'ice' ||
-        localTemperature(w, t.h, z) < 0 ||
-        t.h > 10.6 + rand() * 0.5 + Math.max(0, w.temperature - 19) * 0.25
+        !(charred > 0.3 || t.lava !== undefined) &&
+        (t.biome === 'ice' ||
+          localTemperature(w, t.h, z, x) < 0 ||
+          t.h > 10.6 + rand() * 0.5 + Math.max(0, w.temperature - 19) * 0.25)
       const c = surface(w, t, overlay, rand(), snow)
+      if (overlay === 'none' && t.lava !== undefined)
+        c.setHex(0x33292a).multiplyScalar(0.85 + 0.3 * rand())
+      else if (overlay === 'none' && charred) c.lerp(color(0x2c2724), 0.82 * charred)
       const neighbors = axes.map(([dx, dz]) => tile(w, { x: x + dx, z: z + dz }))
       const heights = neighbors.map((q) => Math.max(0, q?.h ?? 0))
       // Light is lost in corners: each corner is darkened by the three blocks that meet there.
@@ -459,6 +465,21 @@ function patch(
         }
       }
       if (busy[i] || overlay !== 'none') continue
+      if (t.lava !== undefined) continue
+      if (charred > 0.25 && !t.trees) {
+        // Black stumps where a wood stood.
+        if (rand() < 0.42)
+          b.add(
+            x + rand() * 0.5 - 0.25,
+            y,
+            z + rand() * 0.5 - 0.25,
+            0.11,
+            0.2 + rand() * 0.5,
+            0.11,
+            0x211c1a
+          )
+        continue
+      }
       if (t.trees) {
         if (t.biome === 'tropic' && !snow && t.h <= 4 && rand() < 0.53) {
           palm(b, x, y, z, 0.67 + t.trees * 0.17 + rand() * 0.21, rand, reduced)
@@ -554,6 +575,8 @@ function bounds(n: number, center?: Point, level = 1, camera?: T.OrthographicCam
 
 type Chunk = ReturnType<typeof patch> & { key: number }
 export class Terrain {
+  /** Leave the land as it was drawn, until a disaster on its way has struck. */
+  hold = false
   /** How much of a line, 0 to 1, stays clear of trees and rocks. */
   clear(from: T.Vector3, to: T.Vector3, margin: number) {
     let best = 1
@@ -628,7 +651,7 @@ export class Terrain {
       lod,
       shape,
     ].join('/')
-    if (!refresh && tag === this.lastKey) return
+    if (!refresh && (tag === this.lastKey || (this.hold && this.chunks.size))) return
     this.lastWorld = w
     this.lastKey = tag
     if (refresh) {
@@ -682,6 +705,8 @@ export class Terrain {
               busy[k] +
               (localTemperature(w, t.h, t.z, t.x) < 0 ? 2 : 0) +
               climate * 4096 +
+              (t.lava === undefined ? 0 : 1 << 20) +
+              (t.burnt === undefined ? 0 : (1 + Math.min(9, Math.floor((w.day - t.burnt) / 24))) << 21) +
               (t.biome ? hash(t.biome) : 0)
             key = Math.imul(key ^ packed ^ k, 16777619)
           }

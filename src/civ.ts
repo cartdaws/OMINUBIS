@@ -1,3 +1,4 @@
+import { mistrust } from './disasters'
 import { carriers, divers, mouths, nature, reserves, seabed, shelf, soil } from './biology'
 import { linked } from './architect'
 import { architecture, buildRate, harvestRate, housing, outputRate, priority } from './eras'
@@ -220,6 +221,8 @@ function chooseLot(
     z = Math.round(near.z)
   let choice: Tile | undefined,
     best = Infinity
+  // People do not hurry back to ground that betrayed them, while they remember it.
+  const wary = mistrust(w, v)
   for (let dx = -radius; dx <= radius; ++dx)
     for (let dz = -radius; dz <= radius; ++dz) {
       const t = tile(w, { x: x + dx, z: z + dz })
@@ -260,6 +263,7 @@ function chooseLot(
         }
       if (!flat) continue
       let score = d + grading * 0.35
+      if (wary) score += 7 * wary(t)
       if (!complete) {
         score += trees * 0.55 + random(w) * 1.5
         if (kind === 'Farm') score -= 2 * (t.moisture + soil(t))

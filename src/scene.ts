@@ -6,6 +6,7 @@ import { Props } from './props'
 import { Sky } from './sky'
 import { Dome } from './dome'
 import { Motes } from './motes'
+import { Fury } from './fury'
 import { breeze, overcast, texture } from './pixels'
 import { Sea } from './sea'
 import { Orbit } from './orbit'
@@ -90,6 +91,9 @@ export class Scene {
   private room = 1
   private dome = new Dome()
   private motes = new Motes()
+  readonly fury = new Fury()
+  /** Everyone as they were before the latest disaster struck. */
+  private crowd?: World['people']
   private get lens(): T.Camera {
     return this.piloting ? this.eye : this.camera
   }
@@ -150,7 +154,7 @@ export class Scene {
       this.rain
     )
     this.scene.fog = new T.Fog(0xa3d5e4, 153, 240)
-    this.scene.add(this.dome.mesh, this.motes.mesh)
+    this.scene.add(this.dome.mesh, this.motes.mesh, this.fury.group)
     const controls = (this.controls = new CameraControls(this.camera, canvas))
     controls.mouseButtons.left = CameraControls.ACTION.SCREEN_PAN
     controls.mouseButtons.right = CameraControls.ACTION.ROTATE
@@ -420,6 +424,13 @@ export class Scene {
       this.controls.smoothTime = dt > 0.15 ? 0.085 : 0.22
       changed = this.controls.update(dt)
     }
+    const { shake } = this.fury
+    if (shake > 0.002 && !pilot) {
+      const t = performance.now() / 1000
+      this.camera.position.x += shake * Math.sin(t * 61)
+      this.camera.position.y += shake * Math.sin(t * 53 + 1)
+      this.camera.position.z += shake * Math.sin(t * 47 + 2)
+    }
     if (!pilot) this.camera.updateMatrixWorld()
     // Paused worlds do not spend GPU time re-drawing the same scene under panels.
     const key = paused
@@ -440,7 +451,7 @@ export class Scene {
           JSON.stringify(selection),
         ].join('/')
       : ''
-    if (paused && !changed && this.frozenKey === key) return
+    if (paused && !changed && this.frozenKey === key && !this.fury.busy) return
     this.frozenKey = key
     if (!w.config.planet && !pilot) {
       this.controls.getTarget(this.target, false)
@@ -466,9 +477,13 @@ export class Scene {
     const aim = this.rate >= DAY || !this.nightCycle ? 1 : Math.cos(noon)
     this.sunHeight += (aim - this.sunHeight) * Math.min(1, dt * 3)
     const sunHeight = this.sunHeight
+    // Disasters first: they decide how much light there is, and whether the rest should wait.
+    this.fury.update(w, dt, paused, this.rate >= DAY ? 0 : clockOf(w) / DAY, this.center, this.level)
+    if (!this.fury.holding) this.crowd = w.people
+    const { gloom, flash } = this.fury
     const darkness = clamp(0.46 - 1.12 * sunHeight)
-    this.sun.intensity = 2.15 * this.light * (1 - 0.49 * darkness)
-    this.ambient.intensity = 1.82 * this.light * (1 - 0.31 * darkness)
+    this.sun.intensity = 2.15 * this.light * (1 - 0.49 * darkness) * (1 - 0.9 * gloom)
+    this.ambient.intensity = 1.82 * this.light * (1 - 0.31 * darkness) * (1 - 0.72 * gloom) + 3.2 * flash
     this.sun.color
       .setHex(0xffefcf)
       .lerp(new T.Color(0xffb679), clamp(1 - Math.abs(sunHeight - 0.12) * 3.4))
@@ -502,7 +517,7 @@ export class Scene {
       w,
       this.clock,
       w.config.planet ? path.azimuth : this.controls.azimuthAngle,
-      this.light * (1 - 0.51 * darkness)
+      this.light * (1 - 0.51 * darkness) * (1 - 0.68 * gloom) + 0.6 * flash
     )
     // Near the ground the haze closes in, and the world beyond it need not be built.
     const fog = this.scene.fog as T.Fog
@@ -546,6 +561,8 @@ export class Scene {
       !pilot
     )
     this.sky.update(n, this.clock, this.level, this.lens, local)
+    this.terrain.hold = this.props.hold = this.fury.holding
+    this.props.crowd = this.fury.holding ? this.crowd : undefined
     this.terrain.update(
       w,
       this.overlay,
@@ -566,7 +583,9 @@ export class Scene {
       angle: pilot.heading,
       moved: pilot.moved,
     }
-    this.props.update(w, Math.min(dt, 0.12), paused, this.level, this.center, selection, darkness)
+    // Lamps are lit in a false night as in a true one.
+    const night = Math.max(darkness, 0.75 * gloom)
+    this.props.update(w, Math.min(dt, 0.12), paused, this.level, this.center, selection, night)
     this.updateRain(w)
     const glow = w.presence
     this.radiance.update(

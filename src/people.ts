@@ -32,6 +32,7 @@ import { keeps, toolRate, water, workday } from './society'
 import { airAt } from './decree'
 import { mourn } from './annals'
 import { inherit, receive, talkOfDeath } from './beyond'
+import { alarm, molten, refuge } from './disasters'
 import { adaptations } from './species'
 import {
   affinity,
@@ -261,7 +262,8 @@ function land(w: World): Land {
   for (let k = 0; k < n; k++) {
     const t = w.tiles[k]
     made.level[k] = Math.max(0, t.h)
-    made.floor[k] = t.h > 0 || t.bridge ? 1 : t.h > -3 ? 2 : 0
+    // Nobody walks on lava.
+    made.floor[k] = molten(w, t) ? 0 : t.h > 0 || t.bridge ? 1 : t.h > -3 ? 2 : 0
     made.trees[k] = Math.min(2, t.trees)
   }
   lands.set(w, made)
@@ -827,6 +829,27 @@ function work(w: World, c: Community, p: Person, ground: Ground, body: ReturnTyp
     p.action = 'Exploring'
     if (!sleepless) p.energy = Math.max(0, p.energy - 9 * body.energy)
     return
+  }
+  const fright = order ? undefined : alarm(w, p, clamp(c.housing / Math.max(1, c.residents.length)))
+  if (fright && !p.immortal && !w.immortal) {
+    if ('shelter' in fright) {
+      p.action = 'Sheltering'
+      return
+    }
+    // Running takes someone much further in a day than an ordinary day's errands.
+    const move = movement(w, p)
+    if (p.action !== 'Fleeing' || !p.target || gridDistance(w, p, p.target) < 1) {
+      p.target = refuge(w, p, fright.from)
+      delete p.path
+    }
+    if (p.target) {
+      p.action = 'Fleeing'
+      p.path ??= route(w, p, p.target, move, ground) ?? route(w, p, p.target, move, ground, true)
+      const reach = 6 * body.speed * clamp(p.genes.strength, 0.7, 1.35)
+      if (p.path && !stride(w, p, reach, move, ground, true)) delete p.path
+      if (!sleepless) p.energy = Math.max(0, p.energy - 20 * body.energy)
+      return
+    }
   }
   if (order?.kind === 'go') {
     obey(w, p, 0.76 * body.speed * clamp(p.genes.strength, 0.7, 1.35))

@@ -23,6 +23,7 @@ TypeScript (strict), Vite 7, Three.js 0.180. No server and no framework. `docs/P
 | Individuals | `people` (needs, work, paths, birth, death), `life` (bonds, grief, memories), `lineage` |
 | Societies | `civ`, `markets`, `culture`, `politics`, `war`, `migration`, `society`, `territory`, `adaptation`, `eras` |
 | Belief and presence | `doctrine`, `presence` (manifestations and the mortal avatar), `beyond` (realms, rebirth, voices of the dead) |
+| Disasters | `calamity` (words into a recipe of shape, matter and strength), `disasters` (what it does to land and people), `fury` (how it looks, and holding the old scene until the blow lands), `disasterUI` |
 | Commands | `phrasing` and `wording` turn loose language into exact commands. `divine` compiles, checks and performs them. `powers` is the catalog, fed by each system's own list. `decree` handles place, people and duration |
 | Time and science | `journal` and `timelines` (recorded acts, frames, branches), `annals` (yearly record), `trials`, `experiment`, `inquiry`, `schema`, `storage`, `worker` |
 | Drawing | `scene` (cameras, light), `terrain`, `props` (buildings, people), `pixels` (textures, wind, cloud shadows), `sea`, `sky`, `dome`, `motes`, `orbit`, `globeArt`, `flight` |
@@ -39,6 +40,8 @@ A typed command is previewed with `plan()`, recorded in the journal as an entry 
 - `w.events` keeps 300 entries, so its length is no sign of a new event.
 - Figures are drawn away from their simulated spot, because they run errands on screen. Cull, pick and measure by the drawn position (`props.where(id)`).
 - `scripts/standalone.mjs` looks for the exact text `new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' })`. Keep it in one place.
+- Disasters take all their chance from `draw()` in `disasters.ts`, never from `random(w)`. A new shape needs an entry in `forms`, a case in `act()`, and a picture and a sound in `fury.ts`.
+- The preview's estimate arrives a moment after the dialog. In a browser test, wait for the word “Estimate” before reading it.
 - A new power domain needs an entry in `powers.ts` (list and `about`), an emblem in `civilizationUI.ts`, and prerequisites in `tests/powers.test.ts`.
 - Source files use CRLF. `npm run format` writes LF and marks every file as changed. Use `npx prettier --write --end-of-line crlf src tests`.
 - In development builds, `window.scene` exposes the renderer and `window.scene.w` the world, for measuring scripts.

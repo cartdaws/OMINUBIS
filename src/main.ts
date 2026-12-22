@@ -21,6 +21,8 @@ import { createWorld, advance, localRainfall } from './sim'
 import { Scene } from './scene'
 import { Sound } from './sound'
 import { errand, suggest } from './phrasing'
+import { disasterPage, warnings } from './disasterUI'
+import { ongoing } from './disasters'
 import { hud, quick, speeds } from './hud'
 import { $, btn, ib, icon, escape as e, title, num, date, food, faith, clockOf, hour, DAY } from './ui'
 import type { Icon } from './ui'
@@ -58,7 +60,7 @@ import { YEAR } from './model'
 import { domainOf, lookup } from './powers'
 
 /** Bump this to show the note about new features once more. */
-const edition = '0.5.4'
+const edition = '0.6.0'
 let w = createWorld(defaults),
   /** Game seconds per real second. One is real time. */
   speed = 1,
@@ -301,7 +303,10 @@ function tick() {
   $('#hand').setAttribute('transform', `rotate(${((s / DAY) * 360 + 180).toFixed(1)} 22 22)`)
   document.body.classList.toggle('night', (s < 6 * 3600 || s >= 18 * 3600) && speed < DAY)
 }
+let alarms = ''
 function refresh() {
+  const next = warnings(w)
+  if (next !== alarms) $('#perils').innerHTML = alarms = next
   if (w.villages.length !== document.querySelectorAll('#labels .pin').length) resetLabels()
   $('#camera [data-do="globe"]').hidden = !w.config.planet
   $('#worldName').textContent = w.config.name
@@ -350,6 +355,11 @@ function refresh() {
     panel.innerHTML = page === 'faith' ? faiths(w) : faithPage(w, faithId)
     panel.scrollTop = before
   }
+  if (!modal && page === 'disasters' && !handled()) {
+    const before = panel.scrollTop
+    panel.innerHTML = disasterPage(w)
+    panel.scrollTop = before
+  }
   if (!modal && ['world', 'inspect'].includes(page) && !handled()) {
     const before = panel.scrollTop
     panel.innerHTML =
@@ -381,6 +391,16 @@ function labels() {
       used.some((u) => Math.abs(u.x - pos.x) < 145 && Math.abs(u.y - y) < 39)
     if (!label.hidden) used.push({ x: pos.x, y })
     label.style.transform = `translate(${Math.round(pos.x)}px,${Math.round(y)}px) translate(-50%,-100%)`
+  })
+  // From orbit, a pulse marks every place where something is raging.
+  const raging = orbit ? ongoing(w).slice(0, 12) : [],
+    marks = document.querySelectorAll<HTMLElement>('#labels .omen')
+  for (let i = marks.length; i < raging.length; i++)
+    $('#labels').insertAdjacentHTML('beforeend', '<i class="omen"></i>')
+  document.querySelectorAll<HTMLElement>('#labels .omen').forEach((mark, i) => {
+    const pos = raging[i] && scene.project(raging[i], 1)
+    mark.hidden = !pos?.visible
+    if (pos?.visible) mark.style.transform = `translate(${Math.round(pos.x)}px,${Math.round(pos.y)}px)`
   })
   const t = $('#target'),
     p = position()
@@ -429,6 +449,9 @@ function show(name: string) {
       break
     case 'faith':
       open(name, faiths(w))
+      break
+    case 'disasters':
+      open(name, disasterPage(w))
       break
     case 'inspect':
       open(name, panels.inspect(w, selection, following, townTab))
@@ -500,7 +523,7 @@ function show(name: string) {
  <h3>How to play</h3><p>Drag to turn the planet. Select a settlement to visit, or double-click the globe to land. Use G to return to orbit. Scroll or pinch to zoom. Right-drag or rotate with two fingers to orbit. Select land, a building or a person to inspect it.</p>
  <p>Space pauses time. Keys 1 to 5 run one second, minute, hour, day or week each second. Q and E to orbit, / for commands and Esc to close. Tap the date to travel through time.</p>
  <p>Commands use a local vocabulary. Choose Powers to browse every domain. You can name a place or person, as in “Open a school in Eldenwood”. Save branches from the world name menu.</p>
- ${btn('worlds', 'Worlds & saves', 'Save', 'line')}<small>OMINUBIS · Eternity 0.5.4</small>`,
+ ${btn('worlds', 'Worlds & saves', 'Save', 'line')}<small>OMINUBIS · Eternity 0.6.0</small>`,
         true
       )
       break
@@ -614,19 +637,26 @@ function preview(s: string) {
         '<h3>Did you mean</h3>' +
         near.map((x) => btn('cmd:' + x, x.replace(/ here$/, ''), 'Sparkles', 'line')).join('')
   }
-  if (!p.error) {
-    const { baseline, changed, days } = forecast(w, p)
+  if (!p.error)
     content +=
-      `<small class="accent">${e(p.systems.join(' · '))}</small><h3>Estimate after ${days} days</h3>` +
-      panels.comparison(baseline, changed) +
+      `<small class="accent">${e(p.systems.join(' · '))}</small><div id="forecast"><h3>Looking ahead…</h3></div>` +
       `<p>${e(p.risks)}</p><small>Two simulated futures from this moment. Further interventions can change the outcome.</small>`
-  }
   open(
     'preview',
     content +
       `<div class="actions">${btn('edit', 'Edit', 'Pencil', 'chip')}${btn('close', 'Cancel', undefined, 'chip')}${p.error ? btn('powers', 'Powers', 'Sparkles', 'gold') : btn('enact', 'Confirm', 'Check', 'gold')}</div>`,
     true
   )
+  // Living two futures takes a moment, so the answer is on screen before it begins.
+  if (!p.error)
+    requestAnimationFrame(() =>
+      setTimeout(() => {
+        const box = document.querySelector('#forecast')
+        if (pending !== p || !box) return
+        const { baseline, changed, days } = forecast(w, p)
+        box.innerHTML = `<h3>Estimate after ${days} days</h3>` + panels.comparison(baseline, changed)
+      })
+    )
 }
 /** Where an act left its mark on the land. */
 function place({ op }: Plan) {
@@ -1196,6 +1226,11 @@ async function act(action: string) {
         }
       }
       break
+    case 'hazard': {
+      const h = ongoing(w).find((x) => x.id === +id)
+      if (h) scene.focus(h, h.radius > 14 ? 1.1 : 1.7)
+      break
+    }
     case 'skip':
       skip(+id)
       break
@@ -1406,6 +1441,7 @@ panel.onsubmit = async (ev) => {
     rain: value('rain') / 100,
     oxygen: value('oxygen'),
     temperature: value('temperature'),
+    unrest: value('unrest'),
     size: value('size'),
     population: value('population'),
     start: f.get('start') === 'village' ? 'village' : 'wild',
@@ -1532,7 +1568,7 @@ function frame(now: number) {
   scene.rate = speed
   scene.update(w, dt, paused, selection)
   labels()
-  sound.update(w, scene.center, scene.level)
+  sound.update(w, scene.center, scene.level, scene.fury)
   requestAnimationFrame(frame)
 }
 frame(last)

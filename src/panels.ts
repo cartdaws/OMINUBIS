@@ -99,7 +99,15 @@ export function genesis(c: Config) {
  <p id="origins"></p>
  <div class="duo"><label>Planet grid<select name="size">${[256, 384, 512].map((v, i) => `<option value="${v}" ${c.size === v ? 'selected' : ''}>${['Small', 'Medium', 'Large'][i]} · ${v} × ${v / 2}</option>`).join('')}</select></label>
  <label>Godhood<select name="mode"><option value="free">Unlimited</option><option value="progression" ${c.mode === 'progression' ? 'selected' : ''}>Progression</option></select></label></div>
- <h3>Land & climate</h3><div class="duo">${range('water', 'Ocean target', 15, 80, 1, 100, '%')}${range('mountains', 'Mountains', 0, 100, 1, 100, '%')}${range('forest', 'Forest density', 0, 100, 1, 100, '%')}${range('temperature', 'Temperature', -10, 40, 1, 1, '°C')}${range('rain', 'Rainfall', 0, 200, 5, 100, '%')}${range('oxygen', 'Oxygen', 10, 45, 1, 1, '%')}</div>
+ <h3>Land & climate</h3><div class="duo">${range('water', 'Ocean target', 15, 80, 1, 100, '%')}${range('mountains', 'Mountains', 0, 100, 1, 100, '%')}${range('forest', 'Forest density', 0, 100, 1, 100, '%')}${range('temperature', 'Temperature', -10, 40, 1, 1, '°C')}${range('rain', 'Rainfall', 0, 200, 5, 100, '%')}${range('oxygen', 'Oxygen', 10, 45, 1, 1, '%')}<label>Natural disasters<select name="unrest">${[
+   [1, 'Ordinary'],
+   [0, 'Never'],
+   [5, 'Violent'],
+ ]
+   .map(
+     ([v, name]) => `<option value="${v}" ${(c.unrest ?? 0) === v ? 'selected' : ''}>${name}</option>`
+   )
+   .join('')}</select></label></div>
  ${premises(c)}
  <p>Progression unlocks powers at one and five births. Unlimited grants all powers immediately.</p>
  <div class="actions">${btn('worlds', 'Back', 'ChevronLeft', 'chip')}<button class="gold">${icon('Sparkles')}Create world</button></div></form>`
@@ -133,11 +141,16 @@ export function news() {
       'Let people live underwater',
       'Give it a few years and they build on the seabed.',
     ],
-    ['Shake the earth here', 'Send an earthquake', 'Or lightning, a plague, a flood or a meteor.'],
+    [
+      'Erupt a volcano here',
+      'Raise a volcano',
+      'Lava runs downhill for weeks. Years later, its soil is the richest there is.',
+    ],
+    ['tsunami', 'Send a tsunami', 'Or a hurricane, a meteor, acid rain, or anything else you can name.'],
   ]
   return (
     title('New things to try', 'Feather') +
-    '<p>Type what you want in your own words. “Place a town”, “make it snow” and “skip 10 years” all work, and spelling slips are fine. You always see a preview first.</p><p>The land has been remade: smooth coasts, winding rivers in their valleys, and towns on dry ground. Your saved worlds keep the land they had.</p><p>The world has been repainted, cube by cube: pixel textures, lantern light, golden evenings and people dressed for their work.</p><p>New in 0.5: history is a tree of timelines. Go back to any year, act differently and a branch begins. Under History, compare possible acts side by side or ask why something changed. Under Faith, decide what follows death. Walk among them and steer your body in first person.</p><p>Time now runs on a real clock. At 1s a second passes each second and people walk at their own pace all day; 1m, 1h, 1d and 1w run faster. The dial shows the hour, and night falls when it should.</p><p>People find their way around houses, cliffs and water, keep to roads and cross only on bridges.</p><p>Towns decide for themselves whether to go to war, and remember what it cost them. Open a town to see why.</p>' +
+    '<p>Type what you want in your own words. “Place a town”, “make it snow” and “skip 10 years” all work, and spelling slips are fine. You always see a preview first.</p><p>New in 0.6: disasters. Name any you like, even “tornado of teapots”. People run, shelter, mourn and rebuild as they see fit. New worlds bring disasters of their own, which you can turn off under Powers, Disasters.</p><p>The land has been remade: smooth coasts, winding rivers in their valleys, and towns on dry ground. Your saved worlds keep the land they had.</p><p>The world has been repainted, cube by cube: pixel textures, lantern light, golden evenings and people dressed for their work.</p><p>New in 0.5: history is a tree of timelines. Go back to any year, act differently and a branch begins. Under History, compare possible acts side by side or ask why something changed. Under Faith, decide what follows death. Walk among them and steer your body in first person.</p><p>Time now runs on a real clock. At 1s a second passes each second and people walk at their own pace all day; 1m, 1h, 1d and 1w run faster. The dial shows the hour, and night falls when it should.</p><p>People find their way around houses, cliffs and water, keep to roads and cross only on bridges.</p><p>Towns decide for themselves whether to go to war, and remember what it cost them. Open a town to see why.</p>' +
     tries
       .map(
         ([say, name, about]) =>
@@ -467,6 +480,7 @@ export function powers(w: World, build = false, page: Page = 'Essentials') {
         '<div class="flex">' +
         btn('species', 'Create a species', 'Sprout', 'chip') +
         btn('genetics', 'Edit genes', 'Dna', 'chip') +
+        (w.config.planet ? btn('disasters', 'Disasters', 'Zap', 'chip') : '') +
         '</div>' +
         `<div class="search">${icon('Search')}<input id="search" placeholder="Search all powers" aria-label="Search all powers"></div><div id="results"></div>`)
   )

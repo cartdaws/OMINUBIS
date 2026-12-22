@@ -1,4 +1,4 @@
-# OMINUBIS · Eternity 0.5
+# OMINUBIS · Eternity 0.6
 
 *Every decision creates a different history.*
 
@@ -79,6 +79,17 @@ Add a region, town or species, and a duration, to a command:
 
 Decrees in force appear under **Faith** and can be lifted early. When one ends it undoes only what it changed, and leaves alone anything people have since changed themselves.
 
+### Send a disaster
+
+Select a place, then type what should happen to it. Named ones include **volcano**, **tsunami**, **earthquake**, **tornado**, **hurricane**, **meteor**, **wildfire**, **acid rain**, **locusts**, **sinkhole** and **eclipse**. Anything else you can name works too: **rain of frogs**, **tornado of teapots**, **chocolate volcano**.
+
+- Give it a size, a place or a length: **giant tsunami**, **volcano in the sea**, **acid rain on Eldenwood for 20 days**.
+- **Random disaster** leaves it to fate. **Stop the storm** ends the nearest one, and **Calm every disaster** ends them all.
+- **Powers → Disasters** lists what is under way, who is in its way, what it has cost, and which places towns still avoid.
+- New worlds bring disasters of their own. Choose **Never**, **Ordinary** or **Violent** there, or when creating a world. Worlds saved before 0.6 stay calm until you allow them.
+
+Nobody is told how to respond. People who see danger weigh it against their nerve, then run, shelter or stay. Towns rebuild, and are wary of the spot for as long as anyone alive remembers.
+
 ### Rebuild a town
 
 Select a building to move, convert, restyle, restore or demolish it. **Build a road from Vesper to Ashwatch**, using the names of two of your towns, finds a route around cliffs and buildings and bridges up to nine tiles of water at a time. Towns can be up to 120 tiles apart. Aetheria's four founding towns are on separate landmasses, so roads there come into use once a town founds another nearby. A refusal explains the reason. Towns joined by road trade more cheaply, and people can walk across bridges.
@@ -152,6 +163,7 @@ The last selected target stays active when a panel closes. With no selection, lo
 - Shared settlement stores, prices, wages, household savings, firms, coinage, taxes, construction in five styles, ruins, eight building types and trade. Eighteen discoveries with prerequisites, schools, art, languages, factions, elections, revolts, alliances, wars and migration. Towns try institutions and keep the ones residents find useful. Amphibious people also build towns on the shallow seabed.
 - Convictions, faiths with doctrine, leaders, rites and offerings, reinterpretation, schisms and scripture. A visible presence and one mortal avatar at a time. Larger starting populations can produce multiple settlements if the map has suitable land.
 - Unlimited powers or progression through one and five births. Examples include prophecy, revelation, private teachings, afterlife retention, immortality, local stasis, architecture, provisioning, terrain and climate.
+- Disasters of any shape and matter, sent by you or by nature. Water runs over low ground, lava flows downhill and later becomes rich soil, fire follows dry woods, and storms drift.
 - Forecasts simulate 30 days with and without the command, or seven days above 600 people. Climate can be set by region and most standing laws accept a duration. Everyday wording is matched to the nearest exact command, and what cannot be done comes with a reason and close alternatives. No AI service, account or API key is needed.
 - Chunked geometry, instanced miniatures, adaptive detail, weather, optional day/night lighting and a synthesized soundscape. An accelerated skip uses a worker and can be canceled. One year is 120 simulation days.
 

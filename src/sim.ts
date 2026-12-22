@@ -13,6 +13,7 @@ import { found, civDay } from './civ'
 import { airAt, decreesDay, heatAt, rainAt } from './decree'
 import { doctrineDay } from './doctrine'
 import { beyondDay } from './beyond'
+import { disastersDay, quiet, warmth } from './disasters'
 import { presenceDay } from './presence'
 import { annal } from './annals'
 
@@ -46,6 +47,7 @@ export function createWorld(config: Config): World {
     births: 0,
     deaths: 0,
   }
+  if (config.unrest) w.disasters = quiet(config.unrest)
   if (config.nature) w.nature = { ...natural, ...config.nature }
   generate(w)
   log(w, 'nature', `${config.name} came into being.`, w.villages[0])
@@ -65,13 +67,13 @@ export function localTemperature(w: World, height = 1, z?: number, x?: number) {
   const season = Math.sin((2 * Math.PI * (w.day - 14)) / YEAR)
   // Passing a longitude includes regional decrees.
   const zone =
-    x === undefined || z === undefined || !w.zones?.length
+    x === undefined || z === undefined || !(w.zones?.length || w.disasters?.active.length)
       ? 0
       : heatAt(
           w,
           clamp(Math.round(z), 0, w.config.size / 2 - 1) * w.config.size +
             wrap(Math.round(x), w.config.size)
-        )
+        ) + (w.disasters?.active.length ? warmth(w, { x, z }) : 0)
   const lowland = w.temperature + zone - 0.9 * (Math.max(height, w.config.planet ? 1 : height) - 1)
   if (!w.config.planet || z === undefined) return lowland + 9 * season
   const north = clamp(1 - (4 * (z + 0.5)) / w.config.size, -1, 1)
@@ -334,6 +336,7 @@ export function advance(w: World, days: number) {
       if (!w.people.length) log(w, 'society', 'The last inhabitant has died.', w.villages[0])
     }
     presenceDay(w)
+    disastersDay(w)
     beyondDay(w)
     // Abandoned places keep decaying after the last resident is gone.
     territoryDay(w)

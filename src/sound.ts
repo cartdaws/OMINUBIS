@@ -8,6 +8,10 @@ export class Sound {
   private master?: GainNode
   private filter?: BiquadFilterNode
   private wind?: GainNode
+  /** The voice of a disaster: low for the ground, high for wind and rain. */
+  private fury?: { filter: BiquadFilterNode; gain: GainNode }
+  private noise?: AudioBuffer
+  private lit = false
   private next = 0
   private beat = 0
   private event?: object
@@ -29,6 +33,14 @@ export class Sound {
       wind.gain.value = 0.05
       source.connect(f).connect(wind).connect(master)
       source.loop = true
+      this.noise = source.buffer
+      const filter = c.createBiquadFilter(),
+        gain = c.createGain()
+      filter.type = 'lowpass'
+      filter.frequency.value = 200
+      gain.gain.value = 0
+      source.connect(filter).connect(gain).connect(master)
+      this.fury = { filter, gain }
       source.start()
     }
     this.enabled = !this.enabled
@@ -50,9 +62,35 @@ export class Sound {
     osc.start(t)
     osc.stop(t + length + 0.05)
   }
-  update(w: World, center: Point, zoom: number) {
+  /** A clap of thunder, or something very large landing. */
+  private boom(level: number) {
+    const c = this.ctx!,
+      t = c.currentTime,
+      source = c.createBufferSource(),
+      filter = c.createBiquadFilter(),
+      gain = c.createGain()
+    source.buffer = this.noise!
+    filter.type = 'lowpass'
+    filter.frequency.setValueAtTime(1400, t)
+    filter.frequency.exponentialRampToValueAtTime(70, t + 1.4)
+    gain.gain.setValueAtTime(0.9 * level, t)
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + 2.2)
+    source.connect(filter).connect(gain).connect(this.master!)
+    source.start(t, Math.random())
+    source.stop(t + 2.3)
+  }
+  update(w: World, center: Point, zoom: number, fury?: { roar: number; pitch: number; flash: number }) {
     const c = this.ctx
     if (!c || !this.enabled) return
+    if (fury) {
+      const lit = fury.flash > 0.12
+      if (lit && !this.lit) this.boom(clamp(0.3 + fury.flash))
+      this.lit = lit
+      // Low sounds are heard as quieter than they are.
+      const level = 0.5 * fury.roar * (fury.pitch < 250 ? 1.8 : fury.pitch > 1200 ? 0.5 : 1)
+      this.fury!.gain.gain.setTargetAtTime(level, c.currentTime, 0.18)
+      this.fury!.filter.frequency.setTargetAtTime(fury.pitch, c.currentTime, 0.25)
+    }
     const local = clamp(zoom / 4)
     const v = w.villages.find((p) => gridDistance(w, p, center) < 9)
     const rain = zoom > 0.58 && localRainfall(w, center.x, center.z)

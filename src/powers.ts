@@ -13,6 +13,7 @@ import { politicalPowers } from './politics'
 import { societyPowers } from './society'
 import { territoryPowers } from './territory'
 import { beyondPowers } from './beyond'
+import { disasterPowers } from './disasters'
 
 export type Domain =
   | 'Creation'
@@ -29,6 +30,7 @@ export type Domain =
   | 'Presence'
   | 'Architect'
   | 'Beyond'
+  | 'Disasters'
 
 // Modules in the simulation import one another. Collect their powers on first
 // use, after every module has finished loading.
@@ -56,6 +58,7 @@ function build() {
     Presence: presencePowers,
     Architect: architectPowers,
     Beyond: beyondPowers,
+    Disasters: disasterPowers,
   }
   const words = new Map<string, Power>()
   const owner = new Map<Power, Domain>()
@@ -142,6 +145,10 @@ export const about: Record<Domain, { systems: string[]; risks: string }> = {
   Architect: {
     systems: ['Buildings', 'Roads', 'Housing'],
     risks: 'Homes, trade and work depend on what stands here. Residents adapt to the change you leave.',
+  },
+  Disasters: {
+    systems: ['Land', 'Weather', 'Bodies', 'Buildings'],
+    risks: 'It harms whoever is in its way. Survivors run, shelter, mourn and rebuild as they see fit.',
   },
   Beyond: {
     systems: ['Souls', 'Death', 'Belief'],
