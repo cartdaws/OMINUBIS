@@ -105,11 +105,11 @@ Version 0.4.3 gives people real pathfinding. They walk around buildings, cliffs 
 Progress so far:
 
 - The journal is done. Timelines record every act and keep fingerprinted, compressed frames. History replays to any year, and an act in the past starts a branch. Divergence and pruning are handled, and the timeline tree is shown on the Worlds page. Saves carry a schema number and older saves are upgraded. A 0.4.4 fixture checks restoration and intervention expiry.
-- At the player's request, the avatar can now be steered directly in first person or over the shoulder, and the models were redrawn. People have jointed limbs, faces, hair and work poses. Roofs are sloped and tiled. Trees, palms, rocks, crops and clouds are faceted shapes instead of cubes.
+- At the player's request, the avatar can be steered directly in first person or over the shoulder. Rounded models were tried in 0.5.0 and rejected. The world stays made of cubes.
 - The experiment and investigation panels are done. They are under History: **Compare possible acts** and **Ask why something changed**. Runs are shared across up to four workers, and any history can be kept as a branch.
 - Realms, judgment, reincarnation and the voices of the dead are done, under the Beyond powers and **Faith → Death: rules and beliefs**. The true rules are kept apart from residents' beliefs, which change only through dreams, priests, children who remember and talk. Tests cover realms, soul identity across rebirths and replay, dreams, and local stasis.
 
-Version 0.5.0 completes this milestone.
+Version 0.5.0 completes this milestone. Version 0.5.1 returns to the cube models and stops the shoulder camera from passing through roofs, trees and hills.
 
 ### 6. The Living Universe
 

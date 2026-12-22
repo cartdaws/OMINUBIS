@@ -1,8 +1,8 @@
 // Miniatures are built from local-space blocks. Keep permanent structures in one
 // instance buffer, inhabitants in another and only rebuild the former on edits.
 import * as T from 'three'
-import { detailed } from './lod'
 import { movement, seabed } from './biology'
+import { clearance } from './sight'
 import {
   RISE,
   YEAR,
@@ -83,7 +83,7 @@ class Blocks {
   private scale = new T.Vector3()
   constructor(
     private scene: T.Scene,
-    private geometry: T.BufferGeometry,
+    private geometry: T.BoxGeometry,
     private material: T.Material,
     n: number,
     private dynamic = false
@@ -158,108 +158,6 @@ class Blocks {
   }
 }
 
-// Rounded shapes for figures, roofs and spires. Each is a unit solid centred on the origin,
-// so a piece is placed and sized exactly as a box would be.
-function wedgeGeometry() {
-  // A roof prism: a triangle across x and y, run along z.
-  const p = [
-    -0.5, -0.5, 0.5, 0.5, -0.5, 0.5, 0, 0.5, 0.5, -0.5, -0.5, -0.5, 0.5, -0.5, -0.5, 0, 0.5, -0.5,
-  ]
-  const tris = [0, 1, 2, 5, 4, 3, 0, 3, 4, 0, 4, 1, 1, 4, 5, 1, 5, 2, 2, 5, 3, 2, 3, 0]
-  const g = new T.BufferGeometry()
-  g.setAttribute(
-    'position',
-    new T.Float32BufferAttribute(
-      tris.flatMap((i) => p.slice(i * 3, i * 3 + 3)),
-      3
-    )
-  )
-  g.computeVertexNormals()
-  return g
-}
-export const shapes = {
-  box: new T.BoxGeometry(),
-  ball: detailed(new T.SphereGeometry(0.5, 10, 7), new T.SphereGeometry(0.5, 6, 4), 2.3),
-  rod: detailed(new T.CylinderGeometry(0.5, 0.5, 1, 8), new T.CylinderGeometry(0.5, 0.5, 1, 5), 2.3),
-  cone: detailed(new T.ConeGeometry(0.5, 1, 8), new T.ConeGeometry(0.5, 1, 5), 2.3),
-  limb: detailed(
-    new T.CapsuleGeometry(0.25, 0.5, 3, 8).scale(2, 1, 2),
-    new T.CapsuleGeometry(0.25, 0.5, 1, 5).scale(2, 1, 2),
-    2.3
-  ),
-  wedge: wedgeGeometry(),
-}
-type Shape = keyof typeof shapes
-type Piece = (
-  x: number,
-  y: number,
-  z: number,
-  w: number,
-  h: number,
-  d: number,
-  color: number,
-  rz?: number,
-  rx?: number,
-  ry?: number
-) => void
-
-/** One instance buffer per shape, all placed from the same base transform. */
-class Kit {
-  base = new T.Matrix4()
-  parts: Record<Shape, Blocks>
-  box: Piece
-  ball: Piece
-  rod: Piece
-  cone: Piece
-  limb: Piece
-  wedge: Piece
-  constructor(scene: T.Scene, material: T.Material, n: number, dynamic = false) {
-    const make = (s: Shape, share: number) => {
-      const b = new Blocks(scene, shapes[s], material, Math.max(64, Math.round(n * share)), dynamic)
-      b.base = this.base
-      return b
-    }
-    this.parts = {
-      box: make('box', 1),
-      ball: make('ball', 0.4),
-      rod: make('rod', 0.15),
-      cone: make('cone', 0.1),
-      limb: make('limb', 0.5),
-      wedge: make('wedge', 0.05),
-    }
-    const p = this.parts
-    this.box = p.box.box.bind(p.box)
-    this.ball = p.ball.box.bind(p.ball)
-    this.rod = p.rod.box.bind(p.rod)
-    this.cone = p.cone.box.bind(p.cone)
-    this.limb = p.limb.box.bind(p.limb)
-    this.wedge = p.wedge.box.bind(p.wedge)
-  }
-  at(x: number, y: number, z: number, angle = 0, size = 1, ys = size) {
-    this.parts.box.at(x, y, z, angle, size, ys)
-  }
-  /** Lying down: the figure's up axis points along its facing. */
-  lying(x: number, y: number, z: number, angle: number, size: number) {
-    this.base
-      .makeRotationY(angle)
-      .multiply(new T.Matrix4().makeRotationX(Math.PI / 2))
-      .scale(new T.Vector3(size, size, size))
-      .setPosition(x, y, z)
-  }
-  clear() {
-    for (const b of Object.values(this.parts)) b.clear()
-  }
-  finish() {
-    for (const b of Object.values(this.parts)) b.finish()
-  }
-  dispose() {
-    for (const b of Object.values(this.parts)) b.dispose()
-  }
-  set visible(v: boolean) {
-    for (const b of Object.values(this.parts)) b.mesh.visible = v
-  }
-}
-
 type Source = { x: number; y: number; z: number; v: number }
 type Vane = Source & { angle: number; turn: number }
 type Walker = {
@@ -307,7 +205,7 @@ class Architecture {
   mills: Vane[] = []
   flocks: Source[] = []
   constructor(
-    private b: Kit,
+    private b: Blocks,
     private lamps: Blocks
   ) {}
   random() {
@@ -567,41 +465,34 @@ class Architecture {
       )
     b.box(0.1, 0.32, 0, 1.3, 0.09, 0.1, bark, 0.32)
   }
-  /** A pitched roof: gable walls, two tiled slopes with an overhang, a ridge and barge boards. */
-  private gable(y: number, r: number, d: number, palette: number[], wall: number, _n = 7, x = 0, z = 0) {
+  /** Gable stepped up in courses, with a highlighted fascia and staggered tiles. */
+  private gable(y: number, r: number, d: number, palette: number[], wall: number, n = 7, x = 0, z = 0) {
     const b = this.b
-    const rise = r * 0.86
-    const pitch = Math.atan2(rise, r)
-    const slope = Math.hypot(r, rise)
+    const a = r / n
     b.box(x, y - 0.035, z, r * 2, 0.095, d, beam)
-    b.wedge(x, y + rise * 0.47, z, (r - 0.16) * 2, rise * 0.94, d - 0.39, wall)
-    for (const j of sign) {
-      const cx = x + (j * r) / 2,
-        cy = y + rise / 2 + 0.06
-      b.box(cx, cy, z, slope + 0.16, 0.085, d + 0.05, palette[1], -j * pitch)
-      // Courses of tiles, lighter toward the ridge, with a few odd ones.
-      for (let k = 0; k < 5; k++) {
-        const t = 0.12 + k * 0.19
-        const px = x + j * r * t,
-          py = y + rise * (1 - t) + 0.11
-        b.box(px, py, z, slope * 0.17, 0.035, d + 0.03, palette[k % 2 ? 2 : 1], -j * pitch)
-        if (this.random() > 0.55)
+    for (let i = 0; i < n; i++) {
+      const u = a * (n - i - 0.5),
+        k = y + i * a * 0.87
+      b.box(x, k, z, u * 2, 0.91 * a, d - 0.39, wall)
+      for (const j of sign) {
+        b.box(x + j * u, k + 0.065, z, a * 1.52, a * 1.1, d, palette[i % 3 ? 1 : 2])
+        b.box(x + j * u, k - 0.009, z, a * 1.54, a * 0.19, d + 0.01, palette[0])
+        for (let f = 0; f < 3; f++) {
           b.box(
-            px,
-            py + 0.02,
-            z + (this.random() - 0.5) * (d - 0.3),
-            slope * 0.1,
-            0.03,
-            0.14 + this.random() * 0.2,
-            palette[3],
-            -j * pitch
+            x + j * u,
+            k + 0.066 + a * 0.55,
+            z + (this.random() - 0.5) * (d - 0.28),
+            a * 1.31,
+            0.014,
+            0.1 + this.random() * 0.18,
+            palette[this.random() > 0.6 ? 3 : 2]
           )
+        }
       }
-      b.box(x + j * (r + 0.02), y - 0.02, z, 0.08, 0.06, d + 0.08, palette[0])
-      for (const e of sign)
-        b.box(cx, cy + 0.025, z + (e * (d + 0.06)) / 2, slope + 0.2, 0.09, 0.06, beam, -j * pitch)
     }
-    b.rod(x, y + rise + 0.1, z, 0.13, d + 0.12, 0.13, palette[0], 0, Math.PI / 2)
+    b.box(x, y + n * a * 0.87 + 0.042, z, a * 1.65, a, d + 0.09, palette[2])
+    for (const j of sign)
+      b.box(x + j * r * 0.46, y + r * 0.4, z + d / 2 + 0.015, r * 1.37, 0.068, 0.07, beam, -j * 0.72)
   }
   private chimney(x: number, y: number, z: number, smoking: boolean) {
     const b = this.b
@@ -718,11 +609,12 @@ class Architecture {
     this.window(0, h + 0.265, d + 0.025)
   }
   private spire(x: number, y: number, z: number, r: number, n: number, palette: number[]) {
-    const h = n * 0.177
-    this.b.cone(x, y + h / 2 - 0.09, z, r * 2, h, r * 2, palette[1])
-    this.b.rod(x, y - 0.06, z, r * 2.05, 0.08, r * 2.05, palette[0])
-    this.b.rod(x, y + h + 0.1, z, 0.06, 0.4, 0.06, gold)
-    this.b.ball(x, y + h + 0.32, z, 0.16, 0.16, 0.16, amber)
+    for (let i = 0; i < n; i++) {
+      const size = r * 2 * (1 - (i / n) ** 0.75)
+      this.b.box(x, y + i * 0.177, z, size, 0.19, size, palette[i % 3 ? 1 : 2])
+    }
+    this.b.box(x, y + n * 0.177, z, 0.107, 0.459, 0.107, gold)
+    this.b.box(x, y + n * 0.177 + 0.22, z, 0.21, 0.21, 0.21, amber, Math.PI / 4)
   }
   private temple() {
     const b = this.b
@@ -829,32 +721,25 @@ class Architecture {
       const x = i * 0.351
       b.box(x, 0.082, 0, 0.311, 0.092, 2.41, 0xba6c2f)
       const h = dry ? 0.08 : vegetables ? 0.17 : 0.34
-      // Rows of plants: sheaves of grain, or leafy heads with the odd ripe fruit.
+      b.box(x, h * 0.5 + 0.13, 0, 0.26, h, 2.281, colors[0])
       for (let j = -4; j <= 4; j++) {
-        const px = x + (this.random() - 0.5) * 0.064,
-          pz = j * 0.249,
-          c = colors[this.random() > 0.42 ? 1 : 2]
-        if (vegetables || dry) b.ball(px, 0.13 + h * 0.45, pz, 0.24, h * 1.1 + 0.04, 0.23, c)
-        else
-          for (const k of [-1, 1])
-            b.cone(
-              px + k * 0.05,
-              0.13 + h * 0.5,
-              pz + k * 0.04,
-              0.12,
-              h + this.random() * 0.06,
-              0.12,
-              c,
-              k * 0.12
-            )
+        b.box(
+          x + (this.random() - 0.5) * 0.064,
+          0.13 + h * 0.65 + this.random() * 0.079,
+          j * 0.249,
+          0.227,
+          h,
+          0.232,
+          colors[this.random() > 0.42 ? 1 : 2]
+        )
         if (!dry && this.random() > 0.59)
-          b.ball(
-            px + 0.04,
-            0.15 + h * 1.05,
-            pz - 0.012,
-            0.1,
-            vegetables ? 0.1 : 0.15,
-            0.1,
+          b.box(
+            x + 0.04,
+            0.17 + h * 1.17,
+            j * 0.249 - 0.012,
+            0.111,
+            0.182,
+            0.116,
             vegetables ? 0xe75924 : 0xffeb89
           )
       }
@@ -935,9 +820,9 @@ export class Props {
   private solid = new T.MeshLambertMaterial()
   private mist = new T.MeshBasicMaterial({ transparent: true, opacity: 0.32, depthWrite: false })
   private amberLight = new T.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
-  private houses: Kit
+  private houses: Blocks
   private lamps: Blocks
-  private live: Kit
+  private live: Blocks
   private steam: Blocks
   private town: Architecture
   private world?: World
@@ -948,13 +833,6 @@ export class Props {
   private poses = new Map<number, Walker>()
   /** Game seconds per real second, from the clock. */
   rate = 1
-  /** The body the player is steering, drawn where the player put it. */
-  steer?: { id: number; x: number; z: number; angle: number; moved: number }
-  /** A person not to draw, because the camera is behind their eyes. */
-  hidden?: number
-  /** Where the eye is, when looking through a person's eyes or over their shoulder. */
-  closeTo?: Point
-  camera?: T.Camera
   private open: (p: Point) => boolean = () => true
   private visible = new Set<number>()
   private frustum = new T.Frustum()
@@ -963,10 +841,22 @@ export class Props {
   private times = new Map<number, number>()
   private tick = -1
   private lod = 1
-  constructor(scene: T.Scene, camera?: T.Camera) {
-    this.camera = camera
-    this.houses = new Kit(scene, this.solid, 8192)
-    this.live = new Kit(scene, this.solid, 1536, true)
+  /** The body the player is steering, drawn where the player put it. */
+  steer?: { id: number; x: number; z: number; angle: number; moved: number }
+  /** A figure not to draw: the one whose eyes the camera looks through. */
+  hidden?: number
+  /** How much of a line, 0 to 1, stays clear of buildings. */
+  clear(from: T.Vector3, to: T.Vector3, margin: number) {
+    return clearance(this.houses.mesh, from, to, margin)
+  }
+  /** Where the eye is, in a person's view. Figures near it get full detail. */
+  closeTo?: Point
+  constructor(
+    scene: T.Scene,
+    public camera?: T.Camera
+  ) {
+    this.houses = new Blocks(scene, this.geometry, this.solid, 8192)
+    this.live = new Blocks(scene, this.geometry, this.solid, 1536, true)
     this.steam = new Blocks(scene, this.geometry, this.mist, 128, true)
     this.lamps = new Blocks(scene, this.geometry, this.amberLight, 128)
     this.town = new Architecture(this.houses, this.lamps)
@@ -1047,6 +937,7 @@ export class Props {
     }
     this.poses.set(id, pose)
     const steer = this.steer?.id === id ? this.steer : undefined
+    let walking = false
     if (steer) {
       // The player walks this body directly. Its day's trail starts over from where it stands.
       pose.x = pose.ax = steer.x
@@ -1057,279 +948,176 @@ export class Props {
       pose.asleep = false
       pose.stride += steer.moved * 13
       pose.lift = 0
+      walking = steer.moved > 1e-4
       const ground = height(w, pose)
       pose.y = ground > 0 ? ground : tile(w, pose)?.bridge ? DECK + 0.03 : -0.24
-      if (this.hidden !== id) this.figure(w, p, pose, steer.moved > 1e-4, time, 2)
+    } else {
+      // The simulation moves people once a day, at midnight. On screen each person lives the
+      // day in between: an anchor walks the day's route around walls and water at an even
+      // pace, and the figure goes about its errands near the anchor, at walking pace in game
+      // time. Faster time means faster walking; a skip closes the gap at once.
+      const trail = (pose.trail ??= [])
+      pose.ax ??= pose.x
+      pose.az ??= pose.z
+      const end = trail[trail.length - 1] ?? { x: pose.ax, z: pose.az }
+      if (Math.abs(end.x - targetX) > 1e-6 || Math.abs(end.z - p.z) > 1e-6)
+        trail.push({ x: targetX, z: p.z })
+      let d = 0
+      for (let i = 0, a = { x: pose.ax, z: pose.az }; i < trail.length; a = trail[i++])
+        d += Math.hypot(trail[i].x - a.x, trail[i].z - a.z)
+      const game = dt === -1 ? 0 : dt * this.rate
+      if (d > 6 || trail.length > 24) {
+        pose.x = pose.ax = targetX
+        pose.z = pose.az = p.z
+        trail.length = 0
+        d = 0
+      } else {
+        // A day's distance takes about a day. Lagging further behind only makes the anchor quicker.
+        let budget = (game * Math.max(d, 0.3)) / DAY
+        while (budget > 0 && trail.length) {
+          const q = trail[0],
+            dx = q.x - pose.ax,
+            dz = q.z - pose.az,
+            gap = Math.hypot(dx, dz)
+          if (gap <= budget) {
+            pose.ax = q.x
+            pose.az = q.z
+            trail.shift()
+          } else {
+            pose.ax += (dx * budget) / gap
+            pose.az += (dz * budget) / gap
+          }
+          budget -= Math.max(gap, 1e-6)
+        }
+      }
+      // Nights are for sleep, unless this body never needs it.
+      const clock = clockOf(w)
+      const night = clock < 6 * 3600 || clock >= 22 * 3600
+      pose.asleep =
+        p.action === 'Sleeping' || (night && !w.noSleep && !p.noSleep && this.rate < DAY && !p.frozen)
+      // Errands change every few game seconds at real time, and every second or so when time runs fast.
+      const reach = pose.asleep || this.rate >= DAY ? 0 : (roam[p.action] ?? 1.5)
+      if (reach) {
+        const span = Math.max(12 + (id % 7) * 4, this.rate * 0.9)
+        const now = w.day * DAY + clock + mix(id, 7) * span
+        const leg = Math.floor(now / span)
+        if (leg !== pose.leg) {
+          pose.leg = leg
+          const a = mix(id, leg) * Math.PI * 2,
+            r = reach * (0.3 + 0.7 * mix(leg, id))
+          const q = { x: pose.ax + Math.sin(a) * r, z: pose.az + Math.cos(a) * r }
+          const here = height(w, { x: pose.ax, z: pose.az }),
+            there = height(w, q)
+          // Only to open ground on the same level, never into a house or the sea.
+          if (this.open(q) && Math.abs(there - here) < 1.1 && (there > 0 || here <= 0)) {
+            pose.ox = q.x - pose.ax
+            pose.oz = q.z - pose.az
+          } else if (mix(leg, 3) < 0.5) pose.ox = pose.oz = 0
+        }
+      } else pose.ox = pose.oz = 0
+      const gx = pose.ax + (pose.ox ?? 0),
+        gz = pose.az + (pose.oz ?? 0)
+      const dx = gx - pose.x,
+        dz = gz - pose.z,
+        gap = Math.hypot(dx, dz)
+      if (gap > 6) {
+        pose.x = gx
+        pose.z = gz
+      } else if (dt !== -1 && gap > 1e-4) {
+        // Walking pace in game time, capped so that fast time reads as hurry rather than a blur.
+        const speed = Math.max(Math.min(PACE * this.rate, 3.2), (d * this.rate * 1.5) / DAY)
+        const moved = Math.min(gap, speed * dt)
+        pose.x += (dx * moved) / gap
+        pose.z += (dz * moved) / gap
+        pose.angle = Math.atan2(dx, dz)
+        pose.stride += moved * 13
+        walking = moved > 1e-4
+      }
+      // Flight is only visible in motion. Swimmers sit low in the water.
+      const move = movement(w, p)
+      const ground = height(w, pose)
+      const cell = tile(w, p)
+      const aloft =
+        move.fly && (walking || ground <= 0)
+          ? 1.15 + 0.12 * Math.sin(time * 3 + id)
+          : cell && this.shallows.has(cell.z * w.config.size + cell.x)
+            ? BED + 0.5 + 0.12 * Math.sin(time * 1.7 + id)
+            : 0
+      pose.lift = (pose.lift ?? 0) + (aloft - (pose.lift ?? 0)) * (dt === -1 ? 1 : Math.min(1, dt * 3))
+      pose.y = (ground > 0 ? ground : cell?.bridge ? DECK + 0.03 : move.fly ? 0 : -0.24) + pose.lift
+    }
+    if (this.hidden === id) return
+    const { x, y, z, angle } = pose
+    const close = this.closeTo ? Math.hypot(x - this.closeTo.x, z - this.closeTo.z) : Infinity
+    const far = this.closeTo ? close > 40 : this.lod < 0.68 || (w.people.length > 600 && this.lod < 1.46)
+    if (!selected && !steer && far) {
+      b.at(x, y, z)
+      b.box(0, 0.24, 0, 0.309, 0.46, 0.309, p.prophet ? amber : clothColors[id % 9])
       return
     }
-    // The simulation moves people once a day, at midnight. On screen each person lives the
-    // day in between: an anchor walks the day's route around walls and water at an even
-    // pace, and the figure goes about its errands near the anchor, at walking pace in game
-    // time. Faster time means faster walking; a skip closes the gap at once.
-    const trail = (pose.trail ??= [])
-    pose.ax ??= pose.x
-    pose.az ??= pose.z
-    const end = trail[trail.length - 1] ?? { x: pose.ax, z: pose.az }
-    if (Math.abs(end.x - targetX) > 1e-6 || Math.abs(end.z - p.z) > 1e-6)
-      trail.push({ x: targetX, z: p.z })
-    let d = 0
-    for (let i = 0, a = { x: pose.ax, z: pose.az }; i < trail.length; a = trail[i++])
-      d += Math.hypot(trail[i].x - a.x, trail[i].z - a.z)
-    const game = dt === -1 ? 0 : dt * this.rate
-    if (d > 6 || trail.length > 24) {
-      pose.x = pose.ax = targetX
-      pose.z = pose.az = p.z
-      trail.length = 0
-      d = 0
-    } else {
-      // A day's distance takes about a day. Lagging further behind only makes the anchor quicker.
-      let budget = (game * Math.max(d, 0.3)) / DAY
-      while (budget > 0 && trail.length) {
-        const q = trail[0],
-          dx = q.x - pose.ax,
-          dz = q.z - pose.az,
-          gap = Math.hypot(dx, dz)
-        if (gap <= budget) {
-          pose.ax = q.x
-          pose.az = q.z
-          trail.shift()
-        } else {
-          pose.ax += (dx * budget) / gap
-          pose.az += (dz * budget) / gap
-        }
-        budget -= Math.max(gap, 1e-6)
-      }
-    }
-    // Nights are for sleep, unless this body never needs it.
-    const clock = clockOf(w)
-    const night = clock < 6 * 3600 || clock >= 22 * 3600
-    pose.asleep =
-      p.action === 'Sleeping' || (night && !w.noSleep && !p.noSleep && this.rate < DAY && !p.frozen)
-    // Errands change every few game seconds at real time, and every second or so when time runs fast.
-    const reach = pose.asleep || this.rate >= DAY ? 0 : (roam[p.action] ?? 1.5)
-    if (reach) {
-      const span = Math.max(12 + (id % 7) * 4, this.rate * 0.9)
-      const now = w.day * DAY + clock + mix(id, 7) * span
-      const leg = Math.floor(now / span)
-      if (leg !== pose.leg) {
-        pose.leg = leg
-        const a = mix(id, leg) * Math.PI * 2,
-          r = reach * (0.3 + 0.7 * mix(leg, id))
-        const q = { x: pose.ax + Math.sin(a) * r, z: pose.az + Math.cos(a) * r }
-        const here = height(w, { x: pose.ax, z: pose.az }),
-          there = height(w, q)
-        // Only to open ground on the same level, never into a house or the sea.
-        if (this.open(q) && Math.abs(there - here) < 1.1 && (there > 0 || here <= 0)) {
-          pose.ox = q.x - pose.ax
-          pose.oz = q.z - pose.az
-        } else if (mix(leg, 3) < 0.5) pose.ox = pose.oz = 0
-      }
-    } else pose.ox = pose.oz = 0
-    const gx = pose.ax + (pose.ox ?? 0),
-      gz = pose.az + (pose.oz ?? 0)
-    const dx = gx - pose.x,
-      dz = gz - pose.z,
-      gap = Math.hypot(dx, dz)
-    let walking = false
-    if (gap > 6) {
-      pose.x = gx
-      pose.z = gz
-    } else if (dt !== -1 && gap > 1e-4) {
-      // Walking pace in game time, capped so that fast time reads as hurry rather than a blur.
-      const speed = Math.max(Math.min(PACE * this.rate, 3.2), (d * this.rate * 1.5) / DAY)
-      const moved = Math.min(gap, speed * dt)
-      pose.x += (dx * moved) / gap
-      pose.z += (dz * moved) / gap
-      pose.angle = Math.atan2(dx, dz)
-      pose.stride += moved * 13
-      walking = moved > 1e-4
-    }
-    // Flight is only visible in motion. Swimmers sit low in the water.
-    const move = movement(w, p)
-    const ground = height(w, pose)
-    const cell = tile(w, p)
-    const aloft =
-      move.fly && (walking || ground <= 0)
-        ? 1.15 + 0.12 * Math.sin(time * 3 + id)
-        : cell && this.shallows.has(cell.z * w.config.size + cell.x)
-          ? BED + 0.5 + 0.12 * Math.sin(time * 1.7 + id)
-          : 0
-    pose.lift = (pose.lift ?? 0) + (aloft - (pose.lift ?? 0)) * (dt === -1 ? 1 : Math.min(1, dt * 3))
-    pose.y = (ground > 0 ? ground : cell?.bridge ? DECK + 0.03 : move.fly ? 0 : -0.24) + pose.lift
-    if (this.hidden === id) return
-    const close = this.closeTo ? Math.hypot(pose.x - this.closeTo.x, pose.z - this.closeTo.z) : Infinity
-    // Up close in a person's eyes, nearby people are drawn in full and distant ones simply.
-    const detail =
-      selected || close < 10
-        ? 2
-        : this.closeTo
-          ? close < 40
-            ? 1
-            : 0
-          : this.lod < 0.68 || (w.people.length > 600 && this.lod < 1.46)
-            ? 0
-            : this.lod >= 2.1
-              ? 2
-              : 1
-    this.figure(w, p, pose, walking, time, detail)
-  }
-  /** Draw one person: a jointed body that walks, works, talks and sleeps. */
-  private figure(w: World, p: Person, pose: Walker, walking: boolean, time: number, detail: number) {
-    const b = this.live
-    const kind = p.species ? w.species?.[p.species - 1] : undefined
-    const id = p.id,
-      years = p.age / YEAR
-    const child = clamp(years / 16)
-    const scale = (0.54 + 0.46 * child) * (kind?.stature ?? 1)
-    const { x, y, z, angle } = pose
+    const sway = walking ? Math.sin(pose.stride) : 0
+    const nod = Math.sin(time * 4.5 + id)
+    const detail = selected || !!steer || (this.closeTo ? close < 14 : this.lod >= 1.55)
     const skin = kind ? parseInt(kind.color.slice(1), 16) : skinColors[(id * 13) % skinColors.length],
       hair = years > 62 ? 0xbcb3a4 : hairColors[id % 7]
     const tunic = p.frozen ? 0x9de3ff : p.prophet ? ivory : clothColors[id % 9]
-    const legs = p.frozen ? 0x9de3ff : [beam, 0x3b4a5e, 0x5a4632, 0x4b3b52][id % 4]
-    const robe =
-      p.job === 'Priest' || p.job === 'Prophet' || p.prophet || (p.sex === 'F' && id % 3 !== 0)
-    if (detail === 0) {
-      b.at(x, y, z, angle, scale)
-      b.limb(0, 0.27, 0, 0.27, 0.5, 0.22, p.prophet ? amber : tunic)
-      b.ball(0, 0.62, 0, 0.22, 0.23, 0.22, skin)
-      return
-    }
     const sleep = !!pose.asleep
-    if (sleep) b.lying(x, y + 0.07 * scale, z, angle, scale)
-    else b.at(x, y, z, angle, scale)
-    // Proportions change from child to adult: a larger head and shorter limbs when young.
-    const head = 0.235 - 0.04 * child
-    const hip = 0.36 - 0.03 * (1 - child)
-    const thigh = hip * 0.52,
-      shin = hip * 0.5
-    const s = pose.stride
-    const bob = walking && !sleep ? Math.abs(Math.sin(s)) * 0.022 : 0
-    const breathe = Math.sin(time * 1.6 + id) * 0.006
-    const act = sleep ? 'Sleeping' : p.action
-    // Legs: the thigh swings from the hip and the knee bends on the way forward.
-    for (const i of sign) {
-      const phase = s + (i > 0 ? Math.PI : 0)
-      const f = walking ? 0.5 * Math.sin(phase) : act === 'Praying' && !robe ? -0.05 : 0
-      const knee = walking ? 0.75 * Math.max(0, Math.sin(phase + 1.3)) : act === 'Praying' ? 0.1 : 0.04
-      const hx = 0.062 * i
-      const ky = hip + bob - thigh * Math.cos(f),
-        kz = thigh * Math.sin(f)
-      const g = f - knee
-      const ay = ky - shin * Math.cos(g),
-        az = kz + shin * Math.sin(g)
-      b.limb(hx, (hip + bob + ky) / 2, kz / 2, 0.1, thigh + 0.06, 0.1, legs, 0, -f)
-      b.limb(hx, (ky + ay) / 2, (kz + az) / 2, 0.082, shin + 0.05, 0.082, legs, 0, -g)
-      b.ball(hx, Math.max(0.025, ay - 0.005), az + 0.035, 0.085, 0.06, 0.14, shadow)
-    }
-    const top = hip + bob + breathe
-    // Body: hips, a rounded chest and, for robes, a skirt that flares to the knee.
-    b.ball(0, top + 0.02, 0, 0.21, 0.13, 0.15, robe ? tunic : legs)
-    b.ball(0, top + 0.14, 0, 0.25, 0.27, 0.17, tunic)
-    b.rod(0, top + 0.04, 0, 0.215, 0.035, 0.155, bark)
-    if (robe) b.cone(0, top - 0.09, 0, 0.27, 0.26, 0.21, tunic, Math.PI)
-    if (detail > 1) b.ball(0, top + 0.215, 0.035, 0.12, 0.07, 0.1, p.prophet ? gold : tunic)
-    // Arms: they swing against the legs, reach to the work in hand, or fold in prayer.
-    const shoulder = top + 0.235
-    const upper = 0.13 + 0.03 * child,
-      fore = 0.12 + 0.03 * child
-    for (const i of sign) {
-      const swing = walking ? -0.42 * Math.sin(s + (i > 0 ? Math.PI : 0)) : 0
-      let a = swing,
-        bend = 0.25,
-        out = 0.12
-      if (act === 'Praying') [a, bend, out] = [0.5, 1.7, -0.05]
-      else if (act === 'Talking')
-        [a, bend, out] = i > 0 ? [0.9 + 0.3 * Math.sin(time * 4 + id), 1, 0.15] : [0, 0.3, 0.1]
-      else if (act === 'Building' && i > 0) [a, bend] = [1.2 + 0.9 * Math.sin(time * 7 + id), 0.6]
-      else if ((act === 'Farming' || act === 'Gathering' || act === 'Gathering wood') && !walking)
-        [a, bend] = [0.7 + 0.25 * Math.sin(time * 3 + id + i), 0.4]
-      else if (act === 'Healing' || act === 'Crafting') [a, bend] = [0.6, 1.2]
-      else if (sleep) [a, bend, out] = [0, 0.1, 0.05]
-      const sx = 0.155 * i
-      b.ball(sx, shoulder, 0, 0.09, 0.08, 0.09, tunic)
-      const ex = sx + i * Math.sin(out) * upper,
-        ey = shoulder - upper * Math.cos(a) * Math.cos(out),
-        ez = upper * Math.sin(a)
-      const g = a + bend
-      const hx = ex + i * Math.sin(out) * fore * 0.5,
-        hy = ey - fore * Math.cos(g),
-        hz = ez + fore * Math.sin(g)
-      b.limb((sx + ex) / 2, (shoulder + ey) / 2, ez / 2, 0.064, upper + 0.05, 0.064, tunic, -i * out, -a)
-      b.limb(
-        (ex + hx) / 2,
-        (ey + hy) / 2,
-        (ez + hz) / 2,
-        0.052,
-        fore + 0.04,
-        0.052,
-        skin,
-        -i * out * 0.5,
-        -g
-      )
-      b.ball(hx, hy - 0.01, hz, 0.05, 0.056, 0.05, skin)
-      if (i > 0 && detail > 1) {
-        if (act === 'Building') {
-          b.rod(hx, hy + 0.06, hz + 0.02, 0.022, 0.2, 0.022, bark, 0, -g)
-          b.box(hx, hy + 0.16 * Math.cos(g), hz + 0.16 * Math.sin(g), 0.05, 0.05, 0.11, grey, 0, -g)
-        } else if (act === 'Farming') b.rod(hx, hy, hz, 0.02, 0.42, 0.02, bark, 0, -g + 0.5)
-      }
-    }
-    if ((act === 'Gathering' || act === 'Migrating') && detail > 1)
-      b.rod(0, top + 0.13, -0.13, 0.17, 0.2, 0.12, cedar)
-    // Head and face.
-    const neck = shoulder + 0.03
-    const hy = neck + head * 0.55 + (act === 'Talking' ? 0.008 * Math.sin(time * 9) : 0)
-    const tilt = act === 'Praying' ? 0.25 : act === 'Studying' ? 0.3 : 0
-    b.rod(0, neck, 0, 0.07, 0.06, 0.07, skin)
-    b.ball(0, hy, 0.005, head * 0.9, head, head * 0.92, skin, 0, tilt)
-    if (kind)
-      for (const i of sign)
-        b.ball(i * head * 0.5, hy + head * 0.25, -0.01, 0.05, 0.12, 0.04, skin, -i * 0.5)
-    if (detail > 1) {
-      const fz = head * 0.44
+    b.at(x, y + (sleep ? 0 : Math.abs(sway) * 0.052), z, angle, scale, sleep ? scale * 0.55 : scale)
+    if (detail) {
       for (const i of sign) {
-        b.ball(
-          i * head * 0.19,
-          hy + 0.012 - tilt * 0.04,
-          fz,
-          0.032,
-          sleep ? 0.006 : 0.036,
-          0.02,
-          0x22191b
-        )
-        b.box(i * head * 0.19, hy + 0.04 - tilt * 0.04, fz + 0.002, 0.045, 0.01, 0.012, hair)
+        b.box(0.072 * i, 0.1, sway * i * 0.061, 0.109, 0.186, 0.106, beam, 0, sway * i * 0.27)
+        b.box(0.072 * i, 0.052, sway * i * 0.074 + 0.023, 0.113, 0.097, 0.152, shadow)
       }
-      b.ball(0, hy - 0.012 - tilt * 0.04, fz + 0.012, 0.03, 0.036, 0.035, skin)
-      b.box(0, hy - 0.05 - tilt * 0.04, fz - 0.004, 0.05, 0.009, 0.01, 0x8a3b2f)
-      for (const i of sign) b.ball(i * head * 0.46, hy, -0.005, 0.03, 0.05, 0.035, skin)
+    } else b.box(0, 0.089, 0, 0.231, 0.178, 0.119, beam)
+    b.box(0, 0.29, 0, 0.258, 0.297, 0.19, tunic)
+    if (detail) b.box(0, 0.269, 0, 0.269, 0.042, 0.204, bark)
+    for (const i of sign) {
+      const reach =
+        p.action === 'Praying' || p.action === 'Talking' ? 0.115 + nod * 0.05 : -sway * i * 0.078
+      b.box(i * 0.167, 0.337, reach, 0.085, 0.156, 0.13, tunic)
+      b.box(i * 0.167, 0.244 + Math.abs(reach) * 0.88, reach * 1.55, 0.091, 0.096, 0.101, skin)
     }
-    // Hair, by person: short, long, a bun, or thinning with age.
-    const style = (id >> 2) % 4
-    if (!(years > 50 && p.sex === 'M' && style === 3)) {
-      b.ball(0, hy + head * 0.18, -0.012, head * 0.97, head * 0.78, head * 0.97, hair)
-      if (style === 1 || (p.sex === 'F' && style !== 2))
-        b.limb(0, hy - head * 0.25, -head * 0.32, head * 0.8, head * 1.1, head * 0.4, hair)
-      if (style === 2)
-        b.ball(0, hy + head * 0.42, -head * 0.38, head * 0.42, head * 0.42, head * 0.42, hair)
-    }
-    if (detail > 1 && (p.job === 'Farmer' || (p.job === 'Forager' && id % 2 === 0))) {
-      b.rod(0, hy + head * 0.5, 0, head * 1.75, 0.02, head * 1.75, 0xf2c45a)
-      b.cone(0, hy + head * 0.72, 0, head * 1.05, head * 0.45, head * 1.05, 0xe0a335)
+    const head = 0.559 + 0.009 * nod
+    if (kind)
+      for (const i of sign) {
+        b.box(i * 0.18, head + 0.02, -0.015, 0.086, 0.14, 0.095, skin)
+        b.box(i * 0.205, head + 0.11, -0.02, 0.047, 0.085, 0.077, skin)
+      }
+    b.box(0, head, 0, 0.311, 0.284, 0.294, skin)
+    b.box(0, head + 0.113, -0.025, 0.342, 0.141, 0.34, hair)
+    if (detail) {
+      b.box(0, head, -0.129, 0.317, 0.161, 0.101, hair)
+      b.box(-0.112, head + 0.041, 0.107, 0.074, 0.082, 0.115, hair)
+      for (const i of sign)
+        b.box(0.076 * i, head - 0.02, 0.148, 0.037, sleep ? 0.012 : 0.053, 0.019, 0x342427)
+      b.box(0, head - 0.088, 0.149, 0.062, 0.016, 0.016, 0x82372d)
+      if (p.sex === 'F') b.box(0, head - 0.027, -0.213, 0.163, 0.227, 0.181, hair)
+      if (p.job === 'Farmer' || (p.job === 'Forager' && id % 2 === 0)) {
+        b.box(0, head + 0.183, 0, 0.519, 0.051, 0.521, 0xffcc58)
+        b.box(0, head + 0.239, 0, 0.309, 0.086, 0.316, 0xee9d1e)
+      }
+      if (p.action === 'Building') {
+        b.box(0.167, 0.431, 0.134, 0.032, 0.276, 0.034, bark)
+        b.box(0.167, 0.57, 0.134, 0.089, 0.096, 0.192, grey)
+      }
+      if (p.action === 'Gathering') b.box(0, 0.29, -0.17, 0.264, 0.231, 0.173, cedar)
     }
     if (movement(w, p).fly) {
-      const beat = (pose.lift ?? 0) > 0.2 ? 0.5 * Math.sin(time * 11 + id) : -0.9
-      for (const i of sign) {
-        b.ball(i * 0.26, shoulder + 0.05 + 0.08 * beat, -0.12, 0.42, 0.04, 0.2, ivory, i * beat)
-        b.ball(i * 0.36, shoulder + 0.1 + 0.12 * beat, -0.15, 0.3, 0.03, 0.14, 0xf3ead6, i * beat)
-      }
+      const beat = pose.lift > 0.2 ? 0.5 * Math.sin(time * 11 + id) : -0.9
+      for (const i of sign) b.box(i * 0.3, 0.4 + 0.1 * beat, -0.14, 0.42, 0.03, 0.24, ivory, i * beat)
     }
     if (w.avatar?.person === id) {
       // Only the player sees this mark. Nobody in the world can.
-      const my = hy + head + 0.32 + 0.04 * Math.sin(time * 2.4)
-      b.ball(0, my, 0, 0.1, 0.13, 0.1, 0xfff4c2)
-      b.cone(0, my - 0.1, 0, 0.06, 0.08, 0.06, gold, Math.PI)
+      const y = head + 0.62 + 0.05 * Math.sin(time * 2.4)
+      b.box(0, y, 0, 0.13, 0.13, 0.13, 0xfff4c2, time * 1.4, Math.PI / 4)
+      b.box(0, y - 0.14, 0, 0.05, 0.08, 0.05, gold)
     }
-    if (p.prophet) b.rod(0, hy + head + 0.12, 0, head * 2.2, 0.018, head * 2.2, gold)
+    if (p.prophet) {
+      for (const i of sign) {
+        b.box(i * 0.19, head + 0.36, 0, 0.029, 0.035, 0.394, gold)
+        b.box(0, head + 0.36, i * 0.19, 0.391, 0.035, 0.029, gold)
+      }
+    }
   }
   update(
     w: World,
@@ -1435,8 +1223,8 @@ export class Props {
     if (level > 0.72) this.caravans(w, n, center)
     for (const p of w.people) {
       const x = imageX(n, p.x, center.x)
-      const selected = selection?.person === p.id || this.steer?.id === p.id
-      if (!selected) {
+      const selected = selection?.person === p.id
+      if (!selected && this.steer?.id !== p.id) {
         if (cull) {
           // Test where the figure is drawn, which during the day is not where the simulation left it.
           const drawn = this.poses.get(p.id)

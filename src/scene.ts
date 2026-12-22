@@ -1,6 +1,4 @@
 import * as T from 'three'
-import { zoomed } from './lod'
-import { standing } from './people'
 import CameraControls from 'camera-controls'
 import { clamp, wrap, RISE, tile, type Selection, type World, type Point } from './model'
 import { Terrain, type Overlay } from './terrain'
@@ -85,6 +83,8 @@ export class Scene {
     scale: number
   }
   private eye = new T.PerspectiveCamera(72, 1, 0.04, 140)
+  /** How far the shoulder camera has room to stand back, from 0 to 1. */
+  private room = 1
   /** The sky seen from the ground: deep overhead, pale at the horizon, with the sun's glow. */
   private dome = new T.Mesh(
     new T.SphereGeometry(110, 32, 16),
@@ -379,24 +379,23 @@ export class Scene {
         this.eye.position.set(pilot.x + dir.x * 0.06, head, pilot.z + dir.z * 0.06)
         this.eye.lookAt(pilot.x + dir.x * 4, head + dir.y * 4, pilot.z + dir.z * 4)
       } else {
-        // Come in closer rather than look through a wall or a hillside.
-        const open = standing(w)
-        let back = 0.4
-        while (back < 2.4) {
-          const q = {
-            x: pilot.x - Math.sin(pilot.heading) * (back + 0.3),
-            z: pilot.z - Math.cos(pilot.heading) * (back + 0.3),
-          }
-          if (!open(q) || this.standingHeight(q) > head + 0.4) break
-          back += 0.2
+        // Come in closer rather than look through a roof, a tree or a hillside.
+        const from = new T.Vector3(pilot.x, head + 0.05, pilot.z)
+        const to = new T.Vector3(
+          pilot.x - Math.sin(pilot.heading) * 2.4,
+          Math.max(g + 0.3, head + 0.9 - pilot.pitch * 1.6),
+          pilot.z - Math.cos(pilot.heading) * 2.4
+        )
+        let open = Math.min(this.props.clear(from, to, 0.16), this.terrain.clear(from, to, 0.16))
+        for (let t = 0.1; t <= open; t += 0.1) {
+          const q = from.clone().lerp(to, t)
+          if (this.standingHeight(q) + 0.16 > q.y) open = t - 0.1
         }
-        const up = (0.9 - pilot.pitch * 1.6) * (0.4 + (0.6 * back) / 2.4)
-        const cx = pilot.x - Math.sin(pilot.heading) * back,
-          cz = pilot.z - Math.cos(pilot.heading) * back
-        const floor = this.standingHeight({ x: cx, z: cz }) + 0.35
-        this.eye.position.set(cx, Math.max(floor, head + up), cz)
-        const ahead = 0.5 + back * 0.42
-        this.eye.lookAt(pilot.x + dir.x * ahead, head - 0.25 + dir.y * ahead, pilot.z + dir.z * ahead)
+        // Give way at once, and ease back out when the view opens up.
+        this.room = open < this.room ? open : this.room + (open - this.room) * Math.min(1, dt * 4)
+        this.eye.position.lerpVectors(from, to, this.room)
+        const ahead = 0.5 + this.room
+        this.eye.lookAt(pilot.x + dir.x * ahead, head - 0.1 + dir.y * ahead, pilot.z + dir.z * ahead)
       }
       this.eye.updateMatrixWorld()
       changed = true
@@ -523,11 +522,10 @@ export class Scene {
       pilot ? undefined : this.camera
     )
     this.props.rate = this.rate
-    // Zoomed out, rounded shapes are a few pixels wide and their coarse versions look the same.
-    zoomed(pilot ? 9 : w.config.planet && this.surfaceMix < 0.5 ? 0 : this.level)
     this.props.camera = this.lens
     this.props.closeTo = pilot && { x: this.eye.position.x, z: this.eye.position.z }
-    this.props.hidden = pilot && this.view === 'first' ? pilot.id : undefined
+    // With no room to stand back, the shoulder view becomes the body's own.
+    this.props.hidden = pilot && (this.view === 'first' || this.room < 0.35) ? pilot.id : undefined
     this.props.steer = pilot && {
       id: pilot.id,
       x: pilot.x,
