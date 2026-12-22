@@ -1,4 +1,4 @@
-# OMINUBIS · Divinity 0.4
+# OMINUBIS · Eternity 0.5
 
 *Every decision creates a different history.*
 
@@ -102,7 +102,25 @@ Drag to rotate. Tap a village label to land, or choose a tile and select **Explo
 3. Press **4** for one day per second, or tap the date to advance a year. Check **History** for partnerships, discoveries, construction and births. Click an event or use **People** to follow one resident.
 4. As the children grow up, introduce unrelated people. Siblings, half siblings and parents cannot become partners in this model. Without newcomers the lineage can end.
 
-### Compare two histories
+### Compare possible acts
+
+1. Open **History** and choose **Compare possible acts**. Write up to three acts, such as **Give everyone unlimited food** and **Let everyone fly**. Choose how far ahead to run and how many histories each.
+2. Choose **Run the comparison**. The world is run forward several times in the background: once doing nothing, and once for each act. Every act faces the same rerolls of luck, so each comparison is paired. Your own world does not change.
+3. For each act, the table lists every measure that differed. **Clear** means every paired history agreed and chance is an unlikely explanation. **Likely** means most of them agreed, and **Unclear** means they did not. The range under **Doing nothing** shows what luck alone does.
+4. **Keep this history as a branch** reruns one history and adds it to your timelines, branching from the moment the comparison began.
+
+### Ask why something changed
+
+1. Open **History** and choose **Ask why something changed**. The yearly record suggests its largest changes, such as a fall in population.
+2. Choose one. You first see what the record shows for that period against the period before it: births, deaths by cause, discoveries and political, natural and divine events, plus your acts at the time.
+3. The period is then rerun with history's own luck, with rerolled luck, without each of your acts, and without any of them. Each explanation is marked supported, partly supported or not supported, with the numbers behind it.
+
+### Decide what follows death
+
+1. Open **Faith** and choose **Death: rules and beliefs**. Type **Establish an afterlife**, then try **Open a paradise for the faithful**, **Open a place of torment for the faithless**, **Let the dead return remembering** or **Let the dead speak in dreams**.
+2. The page shows the true rules beside what the living believe. Nobody is told the rules. Watch beliefs change in towns where people dream of the dead or children remember a past life. A dead person's page shows their realm, and a reborn child's page shows who they were before.
+
+### Compare two histories by hand
 
 1. Pause a world and save it under **Worlds & timelines** by clicking its name. Give the save a distinctive label such as *Before drought*.
 2. Tap the date, advance one year, then save *Control*. Reload *Before drought*.
@@ -140,7 +158,7 @@ The last selected target stays active when a panel closes. With no selection, lo
 ## Current boundaries
 
 - The world has finite resolution. Orbital relief and the local isometric grid use different projections, with a visible transition. Distances and body sizes are stylized. The surface wraps east and west and stops at the polar rows. The largest grid has 131,072 cells. There is no arbitrary anatomy or first-person view. Seabed towns stay on shallow shelves. Oxygen is always worldwide. Industry is a few production effects, not a supply chain. The eight building designs are procedural variants with fixed functions.
-- People are software agents. Opinions and thoughts are generated from rules. Disease is a health risk without a transmission network. Income, religion, technology and genetics are simplified. The game reads a teaching by matching words to eight ideas. It does not understand language. The afterlife retains records of future deaths without judgment or reincarnation. The optional 80-second lighting cycle is visual.
+- People are software agents. Opinions and thoughts are generated from rules. Disease is a health risk without a transmission network. Income, religion, technology and genetics are simplified. The game reads a teaching by matching words to eight ideas. It does not understand language. Realms, judgment, reincarnation and the voices of the dead follow simple rules you choose. Residents believe only what they experience or are told. The optional 80-second lighting cycle is visual.
 - Live ticks and forecasts use the main thread. The simulation tracks all living residents individually. Population capacity and sustainable population differ. Even on a large planet, a settlement with too little farmland can starve. Individual simulation is capped at 2,000 living people. There is no household or million-person cohort simulation.
 - Save manually before leaving. Reloading starts Aetheria again, with saved branches available from the world name menu. Creating or loading a world replaces a rotating previous-world backup. Rewind saves the current branch before restoring a recent in-memory checkpoint. The maximum is 10 checkpoints, reduced to 5 in larger worlds. A skip checkpoints its starting point. Legacy Genesis island saves retain their original geography and simpler behavior. New planets use the full model. There is no arbitrary-day rewind or cloud sync.
 - Stored history is bounded to 300 events, 720 trend samples and 12 memories per person. Graphs display the latest 180 samples. Family and afterlife archives can still grow in long runs.

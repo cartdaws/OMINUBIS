@@ -50,7 +50,7 @@ export function hud() {
  <div id="status"><div class="glass" id="counts"><button data-do="people" title="Population">${icon('Users', 19)}<b id="population"></b></button><button data-do="world" title="Stored food">${icon('Wheat', 19)}<b id="food"></b></button><button data-do="world" title="Mean divine opinion, −100 to +100">${icon('Eye', 19)}<b id="faith"></b></button></div><div class="glass" id="settings">${ib('audio', 'Sound', 'VolumeX')}${ib('settings', 'Settings', 'Settings', '', 21)}</div></div>
  <nav id="tools" class="glass">${tools.map(([n, i]) => `<button data-do="${n.toLowerCase()}">${icon(i, 23)}${n}</button>`).join('')}</nav>
  <div id="events" class="glass"></div>
- <div id="divinity"><button id="news" class="chip" data-do="news" hidden>${icon('Feather', 16)}<span>New things to try: towns, faith, a human life</span></button><form id="command" class="glass">
+ <div id="divinity"><button id="news" class="chip" data-do="news" hidden>${icon('Feather', 16)}<span>New things to try: timelines, experiments, the afterlife</span></button><form id="command" class="glass">
  <button type="button" data-do="powers" title="Divine powers" aria-label="Divine powers">${icon('Zap', 22)}</button><input id="words" placeholder="Speak, and the world will answer…" aria-label="Divine command" maxlength="160" autocomplete="off"><button title="Preview command" aria-label="Preview command" class="gold">${icon('ArrowUp', 20)}</button></form>
  <div id="quick">${quick(true)}</div></div>
  <div id="orbitGuide">${icon('Orbit', 17)}<span>Drag to rotate</span><b>·</b><span>Zoom in to explore</span></div>

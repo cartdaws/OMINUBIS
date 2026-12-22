@@ -97,6 +97,16 @@ In six 30-year worlds, congregations split, displaced their parents and died out
 
 A presence is seen within nine tiles. Its effect on each witness fades with repetition. The avatar is an ordinary resident who follows your orders between the needs of its body. After **Take control of this body**, it does nothing on its own. It stays where you walked it and tires as anyone does. The player's walking on screen is written into the world as **Step here**, a move of at most eight tiles to an open tile. Nobody witnesses it and the chronicle does not mention it, because it is an ordinary act. Witnesses of a wonder suspect it in proportion to what they saw. They repeat it to friends, who believe them according to trust. When a known avatar dies, some of those who knew lose faith and others hold more tightly.
 
+### What follows death
+
+Death has two separate layers. The first is the universe's rules, which you set. With the afterlife open, every death keeps a soul with its own identity. Realms you open decide where each soul goes. A realm for the faithful takes those whose opinion of you was 30 or more. One for the faithless takes those at −10 or below, and the merciful and the cruel are read from the first conviction. The most particular matching realm wins. When the dead return, a waiting soul is born in a newborn after a year. If it returns remembering, the child gets a memory of the past life, takes three fifths of its convictions and a share of its best skill. When the dead speak, a recent soul sometimes reaches someone who loved them in a dream, or reaches a priest who tells the town.
+
+The second layer is what residents believe. Each person holds three beliefs: that something survives death, that the dead are judged, and that they return. They start from temperament and faith. They change only through experience: a dream, a priest's account, a child who speaks of a past life, and talk with others, which spreads them at the same rate as faith. Children start near their parents' beliefs. Believing that something survives softens grief by up to 45%. Draws in this layer use hashes, so the world's own luck is not consumed. A frozen town receives no souls and no dreams. Its waiting souls stay queued until time resumes.
+
+### Timelines, experiments and investigations
+
+Every act is recorded with the day, the state of luck and the next id at that moment. Compressed frames of the world are kept with fingerprints: all frames for the last two years, then one a year to twenty years, one a decade to two hundred and one a century after that. Going to any date replays from the nearest frame and checks each frame it passes. An act in the past starts a branch. A comparison runs each act and a control under the same rerolled luck, then compares them pair by pair with a sign test. An investigation reruns a period from the frame before it with history's own luck, with rerolled luck, without each act and without all of them. Up to four workers share the runs.
+
 ### Decrees
 
 A regional climate decree applies only to cells inside its area. Other timed acts save the values they change. At the end each value is restored only if it still holds what the act set, so a law that people repealed or replaced is left alone.

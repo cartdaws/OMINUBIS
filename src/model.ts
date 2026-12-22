@@ -12,6 +12,7 @@ import type { Timer, Zone } from './decree'
 import type { Doctrine } from './doctrine'
 import type { Avatar, Incarnation, Presence } from './presence'
 import type { Annal, Tally } from './annals'
+import type { Belief, Beyond } from './beyond'
 import { note } from './annals'
 // Serializable deterministic state. One tile is one render unit, +z points south.
 // Day 0 = spring 1, year 1. One compressed year = 120 days.
@@ -98,6 +99,14 @@ export type Person = Point & {
   lastBirth?: number
   /** For a soul: the day it left its body. */
   died?: number
+  /** The soul this body carries, kept across lives, and the lives it lived before. See beyond.ts. */
+  soul?: number
+  past?: string[]
+  /** For a soul: the realm it went to and the body it returned in. */
+  realm?: number
+  reborn?: number
+  /** What this person believes about death. Unset until something shapes it. */
+  beyond?: Belief
 }
 // age in days. health hunger energy 0..100 (high hunger = bad), faith -100..100. x,z floating.
 export type Building = Point & {
@@ -163,6 +172,8 @@ export type World = {
   tracked?: number[]
   /** Yearly records that are never trimmed, and this year's running counts. See annals.ts. */
   annals?: Annal[]
+  /** The rules of death you have set: realms, return and voices. See beyond.ts. */
+  beyond?: Beyond
   tally?: Tally
   config: Config
   day: number

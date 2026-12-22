@@ -18,6 +18,7 @@ import {
 } from '../src/journal'
 import { Keeper, type Shelf } from '../src/timelines'
 import { annal } from '../src/annals'
+import { runTrial } from '../src/trials'
 
 /** Frames kept in memory, as IndexedDB keeps them in the browser. */
 function memory() {
@@ -306,4 +307,36 @@ test('worlds saved by 0.4.4 open, run, and replay along a new timeline', async (
     if (name === 'planet') assert.equal(travel(k, frames, k.current, start + 200).w.timers!.length, 1)
   }
   assert.throws(() => upgrade(saved.island.world, WORLD_SCHEMA + 1), /newer version/)
+})
+
+test('a history kept from an experiment becomes a branch that replays to the same world', () => {
+  const { frames, shelf } = memory()
+  const w = createWorld({ ...defaults, size: 48, seed: 'graft' })
+  const k = new Keeper(shelf, 'test', ids)
+  k.begin(w, 'Graft')
+  const seen = new Map<number, string>()
+  live(k, w, 60, seen, { 20: ['Make it rain for 30 days'] })
+  const from = { id: k.current, applied: k.applied, day: w.day }
+  // An experiment arm: rerolled luck and a new act, run for a season.
+  const arm = runTrial(copyWorld(w), {
+    entries: [],
+    from: 0,
+    until: { day: w.day + 40, applied: 0 },
+    seed: 3,
+    act: { text: 'Bless everyone' },
+    every: 40,
+    keep: true,
+  })
+  assert.equal(arm.error, undefined)
+  assert.equal(arm.prelude.length, 2)
+  const t = k.graft(from, arm.final!, arm.prelude, 'Graft · Bless everyone')
+  assert.equal(t.parent, from.id)
+  assert.equal(t.origin, 'experiment')
+  assert.equal(k.current, t.id)
+  // The original timeline is untouched, and the branch replays from its parent's frames.
+  assert.equal(k.book.find((x) => x.id === from.id)!.head.day, 60)
+  const back = travel(k, frames, t.id, from.day + 40)
+  assert.equal(fingerprint(back.w), fingerprint(arm.final!))
+  const middle = travel(k, frames, t.id, from.day + 15)
+  assert.equal(middle.w.day, from.day + 15)
 })

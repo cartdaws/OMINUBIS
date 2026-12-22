@@ -12,6 +12,7 @@ import { avoidBuildings, spawn, peopleDay } from './people'
 import { found, civDay } from './civ'
 import { airAt, decreesDay, heatAt, rainAt } from './decree'
 import { doctrineDay } from './doctrine'
+import { beyondDay } from './beyond'
 import { presenceDay } from './presence'
 import { annal } from './annals'
 
@@ -333,6 +334,7 @@ export function advance(w: World, days: number) {
       if (!w.people.length) log(w, 'society', 'The last inhabitant has died.', w.villages[0])
     }
     presenceDay(w)
+    beyondDay(w)
     // Abandoned places keep decaying after the last resident is gone.
     territoryDay(w)
     for (let j = w.rules.length - 1; j >= 0; --j) {

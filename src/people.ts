@@ -31,6 +31,7 @@ import { drawn, obey, will } from './presence'
 import { keeps, toolRate, water, workday } from './society'
 import { airAt } from './decree'
 import { mourn } from './annals'
+import { inherit, receive, talkOfDeath } from './beyond'
 import { adaptations } from './species'
 import {
   affinity,
@@ -1038,7 +1039,10 @@ export function death(w: World, p: Person, cause: string, ids: Map<number, Perso
   w.deaths++
   mourn(w, cause)
   w.dead[p.id] = { name: p.name, parents: p.parents, day: w.day }
-  if (w.afterlife) w.souls.push(p)
+  if (w.afterlife) {
+    w.souls.push(p)
+    receive(w, p)
+  }
   log(w, 'death', p.name + ' died of ' + cause + ' at ' + Math.floor(p.age / YEAR) + '.', p, p.id)
   // Planet residents receive news together after physiology. Frozen people
   // wait until their clocks resume before learning of losses.
@@ -1064,6 +1068,7 @@ function closeKin(a: Person, b: Person) {
 function birth(w: World, v: Village, m: Person, ids: Map<number, Person>) {
   const father = m.coParent && ids.get(m.coParent.id)
   const baby = make(w, v, m, random(w) < 0.5 ? 'F' : 'M', 0, m)
+  inherit(baby, father ? [m, father] : [m])
   if (baby.life) {
     bondFamily(w, m, baby, true)
     if (father?.health && !father.frozen) bondFamily(w, father, baby, true)
@@ -1103,6 +1108,7 @@ function conversation(w: World, p: Person, q: Person | undefined) {
   const learningRate = p.trait === 'Skeptical' ? 0.008 : p.trait === 'Curious' ? 0.04 : 0.02
   p.faith = clamp(p.faith + difference * learningRate * (q.prophet ? 2 : 1), -100, 100)
   q.faith = clamp(q.faith - difference * (p.prophet ? 0.05 : 0.01), -100, 100)
+  talkOfDeath(p, q, learningRate)
   p.action = q.action = 'Talking'
   p.thought =
     (p.partner === q.id ? 'I feel safe with ' : 'I wonder what I can learn from ') + q.name + '.'

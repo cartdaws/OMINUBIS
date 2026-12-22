@@ -36,6 +36,7 @@ export function faiths(w: World) {
     title('Faith and presence', 'Sun') +
     '<div class="flex">' +
     btn('proclaim', 'Speak to everyone', 'Feather', 'chip') +
+    btn('beyond', 'Death: rules and beliefs', 'Ghost', 'chip') +
     (w.presence
       ? command('Withdraw my presence', 'Withdraw presence', 'Eye')
       : command('Manifest here', 'Manifest here', 'Eye')) +

@@ -1825,3 +1825,110 @@ body.piloting #orbitGuide {
     display: none;
   }
 }
+
+/* Experiments and investigations */
+.field {
+  display: block;
+  flex: 1;
+  margin: 8px 0;
+  color: var(--light2);
+  font-size: 12.5px;
+}
+.meter {
+  height: 5px;
+  margin: 4px 0 12px;
+  border-radius: 3px;
+  background: var(--faint);
+  overflow: hidden;
+}
+.meter i {
+  display: block;
+  height: 100%;
+  background: var(--beam);
+  transition: width 0.3s;
+}
+#panel h4 {
+  margin: 14px 0 6px;
+  color: var(--light2);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+table.contrast {
+  width: 100%;
+  margin: 6px 0;
+  border-collapse: collapse;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+.contrast th {
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--rule);
+  color: var(--light3);
+  font-weight: 500;
+  text-align: right;
+}
+.contrast td {
+  padding: 5px 6px;
+  border-bottom: 1px solid var(--faint);
+  text-align: right;
+}
+.contrast th:first-child,
+.contrast td:first-child {
+  text-align: left;
+  color: var(--light);
+}
+.contrast tr.clear td:last-child {
+  color: var(--star);
+  font-weight: 600;
+}
+.contrast tr.unclear td {
+  color: var(--light3);
+}
+.finding {
+  display: flex;
+  gap: 8px;
+  margin: 8px 0;
+  padding: 9px 11px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--tint);
+  color: var(--light);
+  font-size: 13px;
+}
+.explain {
+  margin: 8px 0;
+  padding: 9px 11px;
+  border-left: 2px solid var(--rule);
+  background: var(--well);
+  border-radius: 0 8px 8px 0;
+}
+.explain .verdict {
+  float: right;
+  color: var(--light3);
+  font-size: 12px;
+}
+.explain.supported {
+  border-left-color: var(--star);
+}
+.explain.supported .verdict {
+  color: var(--star);
+}
+.explain.partly {
+  border-left-color: var(--star-deep);
+}
+.explain p {
+  margin: 4px 0 0;
+  color: var(--light2);
+  font-size: 13px;
+}
+.questions {
+  display: grid;
+  gap: 6px;
+}
+.questions button {
+  justify-content: flex-start;
+  text-align: left;
+  white-space: normal;
+}

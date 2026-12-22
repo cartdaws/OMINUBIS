@@ -121,6 +121,35 @@ export class Keeper {
     return this.book.filter((t) => t.parent === id)
   }
 
+  /**
+   * Keep a history an experiment ran as a branch of the moment it started from. Its entries
+   * are what the experiment did at the start: a reroll of luck, a new act, or both.
+   */
+  graft(from: { id: string; applied: number; day: number }, w: World, prelude: Entry[], label: string) {
+    const parent = this.book.find((t) => t.id === from.id)
+    if (!parent) throw new Error('The timeline this experiment started from is gone.')
+    const t: Timeline = {
+      ...parent,
+      id: this.id(),
+      label,
+      parent: parent.id,
+      kept: from.applied,
+      fork: from.day,
+      created: Date.now(),
+      entries: [...prelude],
+      frames: [],
+      head: this.headOf(w),
+      origin: 'experiment',
+      version: this.version,
+    }
+    this.book.push(t)
+    this.current = t.id
+    this.applied = from.applied + prelude.length
+    this.snap(w)
+    this.shelf.put(t)
+    return t
+  }
+
   /** Record an act before it is performed. Acting while behind history starts a branch. */
   record(w: World, entry: Entry) {
     let branched: Timeline | undefined

@@ -71,6 +71,9 @@ function stage(w: World, phrase: string): Selection[] {
     'Remove the roads here': ['Build a road here'],
     'Live as they do': ['Walk among them', 'Work as a farmer'],
     'Step here': ['Walk among them', 'Take control of this body'],
+    'Close every realm': ['Establish an afterlife', 'Open a paradise for everyone'],
+    'Stop the dead returning': ['Establish an afterlife', 'Let the dead return'],
+    'Silence the dead': ['Establish an afterlife', 'Let the dead speak in dreams'],
   }
   const steam = [...requires['Reveal steam power'], 'Reveal steam power']
   requires['Reveal mechanized farming'] = steam
@@ -80,6 +83,7 @@ function stage(w: World, phrase: string): Selection[] {
       phrase
     )
   if (embodied) requires[phrase] ??= ['Walk among them']
+  if (/^(Open a|Let the dead)/.test(phrase)) requires[phrase] ??= ['Establish an afterlife']
   for (const command of requires[phrase] ?? []) {
     const p = plan(w, command, command.includes('person') ? { person: adults[0].id } : { village: v.id })
     if (!p.error) enact(w, p)

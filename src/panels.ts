@@ -1,3 +1,4 @@
+import { soulLines } from './beyondUI'
 import {
   btn,
   ib,
@@ -136,7 +137,7 @@ export function news() {
   ]
   return (
     title('New things to try', 'Feather') +
-    '<p>Type what you want in your own words. “Place a town”, “make it snow” and “skip 10 years” all work, and spelling slips are fine. You always see a preview first.</p><p>Time now runs on a real clock. At 1s a second passes each second and people walk at their own pace all day; 1m, 1h, 1d and 1w run faster. The dial shows the hour, and night falls when it should.</p><p>People find their way around houses, cliffs and water, keep to roads and cross only on bridges.</p><p>Towns decide for themselves whether to go to war, and remember what it cost them. Open a town to see why.</p>' +
+    '<p>Type what you want in your own words. “Place a town”, “make it snow” and “skip 10 years” all work, and spelling slips are fine. You always see a preview first.</p><p>New in 0.5: history is a tree of timelines. Go back to any year, act differently and a branch begins. Under History, compare possible acts side by side or ask why something changed. Under Faith, decide what follows death. Walk among them and steer your body in first person.</p><p>Time now runs on a real clock. At 1s a second passes each second and people walk at their own pace all day; 1m, 1h, 1d and 1w run faster. The dial shows the hour, and night falls when it should.</p><p>People find their way around houses, cliffs and water, keep to roads and cross only on bridges.</p><p>Towns decide for themselves whether to go to war, and remember what it cost them. Open a town to see why.</p>' +
     tries
       .map(
         ([say, name, about]) =>
@@ -309,6 +310,7 @@ export function inspect(w: World, s: Selection, following: boolean, tab: TownTab
       circumstances(w, p) +
       beliefs(w, p) +
       details(w, p) +
+      soulLines(w, p.id) +
       '<h3>Family</h3>' +
       (p.partner ? '<p>Partner</p>' + personLink(w, p.partner) : '<p>No current partner</p>') +
       (p.parents.length ? '<p>Parents</p>' + p.parents.map((id) => personLink(w, id)).join('') : '') +
@@ -324,6 +326,7 @@ export function inspect(w: World, s: Selection, following: boolean, tab: TownTab
     return (
       title(d.name, 'Skull') +
       row('Died', date(d.day)) +
+      soulLines(w, s.person) +
       btn('family:' + s.person, 'Family tree', 'Sprout', 'line') +
       (soul ? '<h3>Preserved memories</h3>' + soul.memories.map((m) => `<p>${e(m)}</p>`).join('') : '') +
       '<h3>Parents</h3>' +

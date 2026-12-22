@@ -106,7 +106,10 @@ Progress so far:
 
 - The journal is done. Timelines record every act and keep fingerprinted, compressed frames. History replays to any year, and an act in the past starts a branch. Divergence and pruning are handled, and the timeline tree is shown on the Worlds page. Saves carry a schema number and older saves are upgraded. A 0.4.4 fixture checks restoration and intervention expiry.
 - At the player's request, the avatar can now be steered directly in first person or over the shoulder, and the models were redrawn. People have jointed limbs, faces, hair and work poses. Roofs are sloped and tiled. Trees, palms, rocks, crops and clouds are faceted shapes instead of cubes.
-- Still to do: the experiment and investigation panels, realms, judgment, communication and reincarnation, and tests of soul identity and stasis.
+- The experiment and investigation panels are done. They are under History: **Compare possible acts** and **Ask why something changed**. Runs are shared across up to four workers, and any history can be kept as a branch.
+- Realms, judgment, reincarnation and the voices of the dead are done, under the Beyond powers and **Faith → Death: rules and beliefs**. The true rules are kept apart from residents' beliefs, which change only through dreams, priests, children who remember and talk. Tests cover realms, soul identity across rebirths and replay, dreams, and local stasis.
+
+Version 0.5.0 completes this milestone.
 
 ### 6. The Living Universe
 

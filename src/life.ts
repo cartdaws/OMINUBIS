@@ -2,6 +2,7 @@ import { YEAR, clamp, hash, wrap, type Person, type World } from './model'
 import { gridDistance } from './civ'
 import { discuss, estranged } from './doctrine'
 import { rumor } from './presence'
+import { solace } from './beyond'
 
 export interface Life {
   mood: string
@@ -129,7 +130,8 @@ export function receiveNews(w: World, p: Person) {
       if (!dead) continue
       if (id === p.partner) delete p.partner
       if (dead.day <= life.heardThrough) continue
-      life.grief = Math.max(life.grief, Math.round(9 + life.empathy * 24))
+      // Believing the dead live on softens a loss.
+      life.grief = Math.max(life.grief, Math.round((9 + life.empathy * 24) * solace(p)))
       p.faith = clamp(p.faith + (p.trait === 'Devout' ? 2 : -6 - 6 * life.empathy), -100, 100)
       life.focus = id
       remember(w, p, 'Lost ' + dead.name + '.')

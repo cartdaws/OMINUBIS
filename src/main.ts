@@ -44,7 +44,12 @@ import { Keeper, type Shelf } from './timelines'
 import { actEntry, appliedBy, framesOf, lineage, nearest, speciesEntry, type Timeline } from './journal'
 import { WORLD_SCHEMA } from './schema'
 import { worlds as worldsPage } from './eternityUI'
-import type { WorkerReply } from './worker'
+import type { Stored, WorkerReply } from './worker'
+import { lab as labPage, inquiry as inquiryPage, type Inquiry, type Lab } from './labUI'
+import { beyondPage } from './beyondUI'
+import { jobs, type Result } from './experiment'
+import { explain, notable, observed, probes, type Probe, type Question } from './inquiry'
+import type { Outcome, Trial } from './trials'
 import { Pilot, type View } from './control'
 import { embodied } from './presence'
 import { landing, occupied } from './people'
@@ -53,7 +58,7 @@ import { YEAR } from './model'
 import { domainOf, lookup } from './powers'
 
 /** Bump this to show the note about new features once more. */
-const edition = '0.4.4'
+const edition = '0.5.0'
 let w = createWorld(defaults),
   /** Game seconds per real second. One is real time. */
   speed = 1,
@@ -388,7 +393,7 @@ function close(keepText = false) {
   modal = false
   pending = undefined
   speciesDraft = undefined
-  document.body.className = ''
+  document.body.classList.remove('dialog', 'drawer')
   document.querySelectorAll('#tools button').forEach((b) => b.classList.remove('selected'))
   refresh()
 }
@@ -396,7 +401,8 @@ function open(name: string, html: string, dialog = false) {
   page = name
   modal = dialog
   $('#hud').inert = $('#labels').inert = dialog
-  document.body.className = dialog ? 'dialog' : 'drawer'
+  document.body.classList.remove('dialog', 'drawer')
+  document.body.classList.add(dialog ? 'dialog' : 'drawer')
   backdrop.hidden = !dialog
   panel.hidden = false
   panel.className = dialog ? 'modal glass' : 'glass'
@@ -429,7 +435,12 @@ function show(name: string) {
               btn('tracked', 'Tracked lives', 'Eye', 'chip') +
               btn('species', 'Species', 'Dna', 'chip') +
               '</div>'
-            : '') +
+            : '<div class="flex">' +
+              btn('lab', 'Compare possible acts', 'FlaskConical', 'chip') +
+              btn('inquire', 'Ask why something changed', 'Microscope', 'chip') +
+              btn('worlds', 'Timelines', 'GitBranch', 'chip') +
+              btn('beyond', 'Death', 'Ghost', 'chip') +
+              '</div>') +
           `<div class="search">${icon('Search')}<input id="search" placeholder="${name === 'people' ? 'Name, species, job or trait' : 'Search events'}"></div><div id="results"></div>`
       )
       results()
@@ -480,7 +491,7 @@ function show(name: string) {
  <h3>How to play</h3><p>Drag to turn the planet. Select a settlement to visit, or double-click the globe to land. Use G to return to orbit. Scroll or pinch to zoom. Right-drag or rotate with two fingers to orbit. Select land, a building or a person to inspect it.</p>
  <p>Space pauses time. Keys 1 to 5 run one second, minute, hour, day or week each second. Q and E to orbit, / for commands and Esc to close. Tap the date to travel through time.</p>
  <p>Commands use a local vocabulary. Choose Powers to browse every domain. You can name a place or person, as in “Open a school in Eldenwood”. Save branches from the world name menu.</p>
- ${btn('worlds', 'Worlds & saves', 'Save', 'line')}<small>OMINUBIS · Divinity 0.4.4</small>`,
+ ${btn('worlds', 'Worlds & saves', 'Save', 'line')}<small>OMINUBIS · Eternity 0.5.0</small>`,
         true
       )
       break
@@ -679,6 +690,242 @@ function skip(days: number) {
 const frameIntervalOf = (w: World) =>
   (w.config.planet && w.config.size > 128 ? 5 : w.config.planet ? 2 : 1) * YEAR
 /** Replay a timeline to a day in a worker, starting from its nearest saved moment. */
+// ——— Experiments and investigations ———
+// Trials run in a small pool of workers, each with its own copy of the starting world.
+let labRun: Lab | undefined
+let labArms: string[] = []
+let pool: Worker[] = []
+let questions: Question[] = []
+let investigation: Inquiry | undefined
+type Start = { world: World } | { record: Stored; frame: import('./journal').Frame }
+function stopPool() {
+  for (const x of pool) x.terminate()
+  pool = []
+}
+function runTrials(
+  start: Start,
+  list: { id: number; trial: Trial }[],
+  each: (id: number, o: Outcome) => void,
+  done: () => void,
+  failed: (message: string) => void
+) {
+  stopPool()
+  const n = Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1, list.length))
+  let finished = 0
+  for (let i = 0; i < n; i++) {
+    const part = list.filter((_, j) => j % n === i)
+    const x = spawn()
+    pool.push(x)
+    x.onmessage = ({ data }: MessageEvent<WorkerReply>) => {
+      if (data.type === 'outcome') each(data.id, data.outcome)
+      else if (data.type === 'finished' && ++finished === n) {
+        stopPool()
+        done()
+      } else if (data.type === 'error') {
+        stopPool()
+        failed(data.message)
+      }
+    }
+    x.onerror = () => {
+      stopPool()
+      failed('A background run failed. Your world is unchanged.')
+    }
+    x.postMessage({ type: 'trials', start, list: part })
+  }
+}
+function showLab() {
+  open('lab', labPage(w, labRun, labArms))
+}
+function startLab() {
+  labArms = [1, 2, 3].map((i) => $<HTMLInputElement>('#arm' + i).value.trim())
+  const acts = labArms.filter(Boolean)
+  if (!acts.length) return toast('Write at least one act to compare with doing nothing.')
+  // Check the acts now, so a typo is caught before any history runs.
+  for (const text of acts) {
+    const p = plan(w, text, target())
+    if (p.error) return toast(text + ': ' + p.error)
+  }
+  syncPilot()
+  const days = Number($<HTMLSelectElement>('#lab-days').value)
+  const replicates = Number($<HTMLSelectElement>('#lab-reps').value)
+  const design = {
+    arms: [
+      { label: 'Doing nothing' },
+      ...acts.map((text) => ({ label: text, act: { text, target: target() } })),
+    ],
+    days,
+    replicates,
+  }
+  const list = jobs(design, w.day)
+  const run: Lab = {
+    design,
+    day: w.day,
+    from: { id: keeper.current, applied: keeper.applied, day: w.day },
+    results: [],
+    total: list.length,
+    started: performance.now(),
+  }
+  labRun = run
+  const start = { world: copyWorld(w) }
+  showLab()
+  runTrials(
+    start,
+    list.map((j, id) => ({ id, trial: j.trial })),
+    (id, outcome) => {
+      if (labRun !== run) return
+      const { final: _final, ...rest } = outcome
+      run.results.push({ arm: list[id].arm, replicate: list[id].replicate, ...rest })
+      if (page === 'lab') {
+        const bar = panel.querySelector<HTMLElement>('.meter i')
+        if (bar) bar.style.width = Math.round((100 * run.results.length) / run.total) + '%'
+        const text = panel.querySelector('#lab-progress')
+        if (text) text.textContent = `Running ${num(run.results.length)} of ${num(run.total)} histories…`
+      }
+    },
+    () => {
+      if (labRun !== run) return
+      run.finished = performance.now()
+      if (page === 'lab') showLab()
+      else toast('The comparison has finished. Open History to see it.')
+    },
+    (message) => {
+      if (labRun === run) labRun = undefined
+      toast(message)
+      if (page === 'lab') showLab()
+    }
+  )
+}
+/** Run one history of an experiment again and make it a branch of the moment it started from. */
+function keepArm(arm: number) {
+  const run = labRun
+  if (!run?.finished) return
+  const a = run.design.arms[arm]
+  const trial: Trial = {
+    entries: [],
+    from: 0,
+    until: { day: run.day + run.design.days, applied: 0 },
+    act: a.act,
+    every: run.design.days,
+    keep: true,
+  }
+  // The start world is rebuilt from the journal, so keep only while the start is still reachable.
+  const t = keeper.book.find((x) => x.id === run.from.id)
+  if (!t) return toast('The timeline this comparison started from is gone.')
+  const entries = lineage(keeper.book, t.id)
+  const f = nearest(framesOf(keeper.book, t.id), run.day, run.from.applied)
+  if (!f) return toast('No saved moment comes before the start of this comparison.')
+  open(
+    'skip',
+    title('Keeping a history', 'GitBranch') +
+      `<p id="progress">Running ${e(a.label)} again from ${date(run.day)}…</p>`,
+    true
+  )
+  void (async () => {
+    const kept = held.get(f.key)
+    const record = kept ? { schema: WORLD_SCHEMA, data: kept } : await frameRecord(f.key)
+    // Replay to the start of the comparison, then run the arm itself.
+    const toStart: Trial = {
+      entries,
+      from: f.applied,
+      until: { day: run.day, applied: run.from.applied },
+      every: 1e9,
+      keep: true,
+    }
+    runTrials(
+      { record, frame: f },
+      [{ id: 0, trial: toStart }],
+      (_, first) => {
+        if (!first.final) return
+        runTrials(
+          { world: first.final },
+          [{ id: 0, trial }],
+          (_, o) => {
+            close()
+            if (o.error || !o.final) return toast(o.error ?? 'The history could not be kept.')
+            speed = 0
+            const branch = keeper.graft(
+              run.from,
+              o.final,
+              o.prelude,
+              `${t.label.replace(/ · .*$/, '')} · ${a.label}`
+            )
+            replace(o.final)
+            toast(`Kept as ${branch.label}. You are there now; the timeline you came from is unchanged.`)
+          },
+          () => {},
+          (m) => {
+            close()
+            toast(m)
+          }
+        )
+      },
+      () => {},
+      (m) => {
+        close()
+        toast(m)
+      }
+    )
+  })()
+}
+function showInquiry() {
+  if (!investigation) questions = notable(w)
+  open('inquire', inquiryPage(w, questions, investigation))
+}
+async function investigate(q: Question) {
+  syncPilot()
+  const id = keeper.current
+  const entries = lineage(keeper.book, id)
+  const f = nearest(framesOf(keeper.book, id), q.from, appliedBy(entries, q.from))
+  const seen = observed(w, entries, q)
+  if (!f) {
+    investigation = {
+      q,
+      observed: seen,
+      total: 0,
+      done: 0,
+      error: 'No saved moment comes before this period, so it cannot be rerun.',
+    }
+    return showInquiry()
+  }
+  const kept = held.get(f.key)
+  const record = kept ? { schema: WORLD_SCHEMA, data: kept } : await frameRecord(f.key)
+  // Your acts from the saved moment to the end of the period, the latest six at most.
+  const acts = entries
+    .map((x, i) => ({ x, i }))
+    .filter(({ x, i }) => i >= f.applied && x.day <= q.to && x.kind !== 'chance')
+    .map(({ i }) => i)
+    .slice(-6)
+  const list = probes(q, entries, { day: f.day, applied: f.applied }, 6, acts)
+  const run: Inquiry = { q, observed: seen, total: list.length, done: 0 }
+  investigation = run
+  const results: (Probe & Outcome)[] = []
+  showInquiry()
+  runTrials(
+    { record, frame: f },
+    list.map((p, i) => ({ id: i, trial: p.trial })),
+    (i, o) => {
+      if (investigation !== run) return
+      const { final: _final, ...rest } = o
+      results.push({ ...list[i], ...rest })
+      run.done = results.length
+      const bar = page === 'inquire' && panel.querySelector<HTMLElement>('.meter i')
+      if (bar) bar.style.width = Math.round((100 * run.done) / run.total) + '%'
+      const text = page === 'inquire' && panel.querySelector('#lab-progress')
+      if (text) text.textContent = `Rerunning ${num(run.done)} of ${num(run.total)} histories…`
+    },
+    () => {
+      if (investigation !== run) return
+      run.explanations = explain(q, entries, results)
+      if (page === 'inquire') showInquiry()
+    },
+    (message) => {
+      if (investigation !== run) return
+      run.error = message
+      if (page === 'inquire') showInquiry()
+    }
+  )
+}
+
 async function travelTo(id: string, day: number) {
   const t = keeper.book.find((t) => t.id === id)
   if (!t) return
@@ -1006,6 +1253,30 @@ async function act(action: string) {
     }
     case 'worlds':
       await catalog()
+      break
+    case 'lab':
+      showLab()
+      break
+    case 'beyond':
+      open('beyond', beyondPage(w))
+      break
+    case 'lab-run':
+      startLab()
+      break
+    case 'lab-stop':
+      stopPool()
+      labRun = undefined
+      showLab()
+      break
+    case 'lab-keep':
+      keepArm(Number(id))
+      break
+    case 'inquire':
+      investigation = undefined
+      showInquiry()
+      break
+    case 'ask':
+      if (questions[Number(id)]) await investigate(questions[Number(id)])
       break
     case 'save':
       await save(w, $<HTMLInputElement>('#savename').value)

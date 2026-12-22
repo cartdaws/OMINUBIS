@@ -1,6 +1,6 @@
 {
   "name": "ominubis",
-  "version": "0.4.4",
+  "version": "0.5.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -20,6 +20,8 @@
     "test:society": "node tests/society-browser.mjs",
     "test:phrasing": "node tests/phrasing-browser.mjs",
     "test:divinity": "node tests/divinity-browser.mjs",
+    "test:eternity": "node tests/eternity-browser.mjs",
+    "test:experiments": "node tests/lab-browser.mjs",
     "lab": "node --import tsx tests/lab.ts",
     "placebo": "node --import tsx tests/placebo.ts"
   },

@@ -17,7 +17,7 @@ export type JournalSkip = {
   interval: number
   lastFrame: number
 }
-type Stored = { schema: number; data: Blob | World }
+export type Stored = { schema: number; data: Blob | World }
 export type TravelRequest = {
   type: 'travel'
   record: Stored
