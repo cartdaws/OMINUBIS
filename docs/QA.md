@@ -1,15 +1,15 @@
 # OMINUBIS · Divinity verification
 
-These checks use the 0.4.2 code on a Windows 11 desktop (AMD Ryzen 3 5300G, 8 threads) with Node 26.13.1 and Chrome in headless software rendering. The [Genesis island capture](../screenshots/island.jpg) is retained for comparison.
+These checks use the 0.4.3 code on a Windows 11 desktop (AMD Ryzen 3 5300G, 8 threads) with Node 26.13.1 and Chrome in headless software rendering. The [Genesis island capture](../screenshots/island.jpg) is retained for comparison.
 
 ## Reproduce the checks
 
-Run `npm ci` and `npm run build` from the source directory. For the browser and rendering suites, leave `npm run preview -- --host 127.0.0.1 --port 3000 --strictPort` running in another terminal. Set CHROMIUM_PATH to your browser if it is outside /usr/bin/chromium. Set GAME_URL to override the server URL. The visual suites write JPEGs to screenshots.
+Run `npm ci` and `npm run build` from the source directory. For the browser and rendering suites, leave `npm run preview -- --host 127.0.0.1 --port 3000 --strictPort` running in another terminal. Set CHROMIUM_PATH to your browser if it is outside /usr/bin/chromium. Set GAME_URL to override the server URL. The visual suites write JPEGs to screenshots. Run the browser suites one at a time on a software renderer. Two at once can starve the worker, so a long time skip runs past its 60-second limit.
 
 | Check | Result |
 | --- | --- |
 | `npm run build` | Passed strict type checking and production bundling. |
-| `npm test` | 204 passed, zero failed. |
+| `npm test` | 209 passed, zero failed. |
 | `npm run test:society` | Passed. Counts every catalog power in the Powers panel, searches and enacts one, reads all four town reports and a resident's needs, grants flight, ends hunger, declares war and creates a world with changed human nature. |
 | `npm run test:divinity` | Passed. Lifts a regional decree, proclaims a teaching, reads a doctrine, takes a mortal body, speaks, manifests, and checks that all six tools fit five screen sizes. |
 | `npm run test:phrasing` | Passed at 390×780 and 1440×900. Types “place a town”, a misspelled command and one that makes no sense, follows a suggestion, and skips a year in words. |
@@ -64,7 +64,19 @@ Two older tests changed on purpose. One expected a timed end to disease to be re
 
 `tests/divinity.test.ts` also checks that thin air over one region harms only the people there and ends on time, and that founders can join an existing species.
 
-Two faults behind the earlier peace were found and fixed: trust between towns rose forever, so no quarrel could last, and storehouses ignored how much people eat. Famine used to kill whole towns within days of each other because everyone received an identical ration. The scarcity test was rewritten on purpose, because people now work their way out of a shortage that used to be fatal.
+Two faults behind the earlier peace were found and fixed: trust between towns rose forever, so no quarrel could last, and storehouses ignored how much people eat. Famine used to kill whole towns within days of each other because everyone received an identical ration. The scarcity test was rewritten on purpose, because people now work their way out of a shortage that used to be fatal. Since 0.4.3 it holds the average number of survivors to at least 15 and every single town to at least 8. Before gatherers learned to choose patches they can reach, one world at war kept only 11 people and the mean over eight worlds fell to 22. With that fixed, the eight worlds average 25.3 survivors at war and 26.5 with an ally, against 24.8 and 26.1 in 0.4.2. Single worlds range from 13 to 40.
+
+## Walking
+
+`tests/walking.test.ts` covers how people find their way. Walkers go around a house, take a ramp instead of a cliff and keep to a road when one runs nearby. Nobody walks to an island ringed by open water, but a swimmer does, and so does anyone once a bridge is built. Someone caught inside a lot walks out, and someone shut in by a new house squeezes past its corner only when no other way exists. In a living town over 20 days, under 1% of moves end inside a building and nobody awake stands still for 8 days.
+
+A separate measure followed every waking move for 40 days in three default worlds of 144 people, comparing 0.4.1 with 0.4.3. Moves that crossed a building fell from 0.89–1.32% to 0.02–0.04%. Moves up a cliff fell from 0–0.19% to 0–0.02%, and moves across open water from 0–0.38% to 0–0.02%. People standing still for five days or more fell from 3–7 to 0–1. Someone working in one place, such as a priest at prayer, also counts as standing still.
+
+Three faults were found along the way. A builder sent to a site across water stood still forever, so unreachable goals are now given up for somewhere nearby. A child pushed into a neighbouring lot could not leave it, so people may now walk out through the walls of a lot they stand in. An avatar sent to a spot where a house later went up never arrived, so its doorstep now counts as arriving.
+
+The most serious fault showed only over a century. In the benchmark world, 460 people starved in two famines in years 81–94 that 0.4.2 never had. Gatherers kept choosing the richest patch within four tiles even when it lay across water, up a cliff or under a house. 0.4.2 walked them straight there and let them graze inside buildings. With real paths they ended up on bare ground nearby. Big towns gathered about 8% less food a day, and one gathered 0.4 food per gatherer instead of 2.4. Gatherers now choose only open patches they can walk to. With 600 people, food per gatherer a day went from 3.05 in 0.4.2 and 2.82 before the fix to 2.99 after it. The century world now ends with 1,764 people and nobody starving.
+
+Two tests were adjusted because towns now feed themselves differently, not because anything broke. The normal world in the no-hunger test does food work in 95 sampled moments instead of 200, so it must now exceed 40, against zero without hunger. The test world for “Share knowledge with an ally” is prepared with sanitation, because every town there already knows cartography.
 
 ## Civilization behavior
 
@@ -101,7 +113,7 @@ The population reaches the 2,000-person limit during the second century and stay
 
 ## The Mirren famine
 
-With 2,000 starting people on the 512×256 Elysium planet, all 143 residents of Mirren used to starve in the first year. Since 0.4.2 nobody does. The generator placed them on a tropical island with 242 land cells among the nearest 33×33 and only 15 eligible building centers. The town began with a well, a workshop and two houses, and no farms. Once the land nearby is taken, people now walk farther to build, and Mirren had 17 farms by the end of the year. In the control branch all 143 lived, with 2,033 rations left. No special case for Mirren was added. Later years were not checked.
+With 2,000 starting people on the 512×256 Elysium planet, all 143 residents of Mirren used to starve in the first year. Since 0.4.2 nobody does. The generator placed them on a tropical island with 242 land cells among the nearest 33×33 and only 15 eligible building centers. The town began with a well, a workshop and two houses, and no farms. Once the land nearby is taken, people now walk farther to build, and Mirren had 17 farms by the end of the year. In the control branch all 143 lived, with 2,033 rations left in 0.4.2 and 2,024 in 0.4.3. No special case for Mirren was added. Later years were not checked.
 
 ## Not verified
 

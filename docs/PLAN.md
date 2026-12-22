@@ -71,7 +71,7 @@ OMINUBIS exists to run experiments on hypothetical civilizations. This milestone
 Known gaps to consider before or during later milestones:
 
 - Institutions still converge. Version 0.4 added nine practices with costs that depend on circumstances, yet shorter days, common savings and schools remain the usual result. In the placebo check only shorter days, and probably progressive taxes, were kept clearly more often than an institution that does nothing (4 in 23). Differences between premises are clearer in settlement, war, work and population than in law.
-- Wars start without divine help since 0.4.2, but not under every premise. None began in four baseline worlds over 60 years.
+- Wars start without divine help since 0.4.2, but not under every premise. In 0.4.3, four baseline worlds had 18 in 60 years, most over old wrongs, and none began under unlimited food or amphibious life.
 
 ### 4. Divinity · delivered in 0.4
 
@@ -91,6 +91,8 @@ Left out or still limited:
 Version 0.4.1 added everyday wording for commands, suggestions while typing, and nine powers for founding towns, disasters, births and deaths. The word lists live in `src/wording.ts` as data. `src/phrasing.ts` only proposes exact commands, which are then compiled, checked and previewed like typed ones.
 
 Version 0.4.2 closed gaps left in earlier milestones. Adults now weigh whether to go to war, and towns remember what the last war cost. Towns prepare for hunger after living through it. Rations are uneven in a shortage, and groups leave towns that keep going hungry. Oxygen can differ by region, and founders can be added to a species that already exists.
+
+Version 0.4.3 gives people real pathfinding. They walk around buildings, cliffs and open water, prefer roads and bridges, and walk out of lots that were built around them. The interface was redrawn in ink on paper with one lapis accent, line icons in place of the painted tool pictures, and Instrument Sans and Instrument Serif in place of Inter and Cinzel. Element ids and actions are unchanged.
 
 ### 5. Eternity
 

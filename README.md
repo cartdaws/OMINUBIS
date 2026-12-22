@@ -90,7 +90,7 @@ Drag to rotate. Tap a village label to land, or choose a tile and select **Explo
 
 1. Select a landing area or leave the first settlement as the default. Open **People → Species** or type **Create a new species**. Set appearance, body traits, founder count and inherited gene means. Watch estimated adult ration needs change as you adjust speed, sleep, stature and temperature adaptation.
 2. Choose **Preview creation** to compare two simulated futures. Confirm to meet a founder. Use **Genes** to inspect their actual values, which may differ from your founder means.
-3. Choose **Track**. Return through **People → Tracked lives** and select **Family tree**. Choose relatives to navigate between generations and select the gold card to inspect someone. Tracking is stored with that timeline. Search also accepts species names.
+3. Choose **Track**. Return through **People → Tracked lives** and select **Family tree**. Choose relatives to navigate between generations and select the dark card to inspect someone. Tracking is stored with that timeline. Search also accepts species names.
 4. A species needs an unrelated pair of its own kind to reproduce. This build can introduce each new species once. Choose several founders for a longer experiment. All species share human developmental stages.
 
 

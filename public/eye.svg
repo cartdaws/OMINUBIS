@@ -1,13 +1,8 @@
 <svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
-<defs>
-<linearGradient id="g" x2="0" y2="1"><stop stop-color="#ffdc86"/><stop offset=".42" stop-color="#fff3af"/><stop offset=".8" stop-color="#eab55a"/><stop offset="1" stop-color="#b57529"/></linearGradient>
-<path id="r" d="M31 13L32 1 33 13 32 16Z"/>
-<path id="s" d="M31 12L32 7 33 12 32 15Z"/>
-<g id="arc"><use href="#r"/><use href="#s" transform="rotate(15 32 32)"/><use href="#r" transform="rotate(30 32 32)"/><use href="#s" transform="rotate(45 32 32)"/><use href="#r" transform="rotate(60 32 32)"/></g>
-</defs>
-<g fill="url(#g)">
-<use href="#arc"/><use href="#arc" transform="translate(64) scale(-1 1)"/><use href="#arc" transform="rotate(180 32 32)"/><use href="#arc" transform="translate(0 64) scale(1 -1)"/>
-<path fill-rule="evenodd" d="M0 32Q8 30 15 25Q32 11 49 25Q56 30 64 32Q56 34 49 39Q32 53 15 39Q8 34 0 32ZM10 32Q32 12 54 32Q32 52 10 32Z"/>
-<path fill-rule="evenodd" d="M32 22a10 10 0 1 0 .01 0ZM32 26a6 6 0 1 0 .01 0Z"/>
-<path d="M32 27L33.4 31 37 32 33.4 33 32 37 30.6 33 27 32 30.6 31Z"/>
-</g></svg>
+<circle cx="32" cy="32" r="31" fill="#16171b"/>
+<circle cx="32" cy="32" r="27.5" fill="none" stroke="#f5f3ee" stroke-opacity=".28"/>
+<path fill="#f5f3ee" d="M9 32Q32 10 55 32Q32 54 9 32Z"/>
+<circle cx="32" cy="32" r="9.5" fill="#2b41d6"/>
+<circle cx="32" cy="32" r="3.6" fill="#16171b"/>
+<circle cx="35" cy="28.6" r="1.6" fill="#fff"/>
+</svg>

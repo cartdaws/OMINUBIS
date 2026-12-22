@@ -81,6 +81,12 @@ export type Person = Point & {
   genes: Genes
   village: number
   target?: Point
+  /** The rest of the way to the target, last step first. */
+  path?: Point[]
+  /** Climbing steep ground because no easier way exists. */
+  scramble?: boolean
+  /** Squeezing past houses that have closed every other way out. */
+  squeeze?: boolean
   immortal?: boolean
   noSleep?: boolean
   frozen?: boolean

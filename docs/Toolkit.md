@@ -32,4 +32,4 @@ The links below lead to the upstream projects inspected for Genesis. The review 
 | [OBS Studio](https://github.com/obsproject/obs-studio) | GPL-2.0 family per repository metadata. Native capture, compositing and encoding on desktop. GPU, CPU or hardware encoder capacity depends on resolution and rate. | Useful separate trailer recorder on a GPU workstation. Automated QA uses Playwright screenshots. |
 | [Spark](https://github.com/sparkjsdev/spark) | MIT Three.js splat renderer, npm @sparkjsdev/spark and WebGL 2. GPU memory, sorting and download scale with splat count. | Avoid an extra rendering pass and static splat assets. Instanced geometry supports picking, rebuilding and simulation-led changes. |
 
-Shipped package versions are pinned in package-lock.json. See [the distributed notices](../public/THIRD_PARTY.txt) for Three.js, camera-controls, Lucide, Inter and Cinzel.
+Shipped package versions are pinned in package-lock.json. See [the distributed notices](../public/THIRD_PARTY.txt) for Three.js, camera-controls, Lucide, Instrument Sans and Instrument Serif.

@@ -21,25 +21,26 @@ These are gameplay approximations. Coefficients and thresholds are tuned for sho
 - **Root-zone water.** [FAO Irrigation and Drainage Paper 56, chapter 8](https://www.fao.org/4/x0490e/x0490e0e.htm) describes a water balance and increasing plant stress as soil dries. Here each cell holds 0–1 soil water. Wet days and adjacent rivers replenish it. Water is lost faster on warmer days and when the soil is wet. Excess drains away. Temperature and moisture limit local forage production, uneaten food spoils under severe stress, and dry farms yield less. Wells and irrigation partially offset crop stress. Neither aquifers nor river discharge are depleted.
 - **Planetary geography.** The generator samples seeded 3D noise on unit-sphere directions. Latitude-weighted sea level determines ocean area. A breadth-first coast distance guides drainage and lake formation. Camps score sites on connected landmasses, terrace nearby land and try to reserve plots. A suitable central point does not guarantee enough buildable plots for every starting population. Grid cells shrink toward the poles in orbit. The local diorama uses square cells everywhere. Transport uses great-circle length with terrain sampled along an interpolated, longitude-wrapped route.
 - **Weather.** The baseline varies with elevation, latitude and the season. Seasonal departures reverse sign across the equator. The calendar is northern. Temperature falls 0.9 °C per land tier. Rain combines regional wet days with broad wet spells. Regions of 8×8 cells around settlements get daily water and forage updates. Distant regions integrate eight days at a time on staggered schedules, with mean precipitation for skipped days. Local weather and forecasts follow world time independently of camera position. The older island model retains a single seasonal band. Atmospheric circulation and ocean currents are outside this model.
+- **Walking.** Buildings other than farms fill their 3×3 lots, and a well fills its centre cell. People walk straight across open ground and plan a route only when something is in the way or a road is near. Routes use A* over eight neighbours with no corner cutting. Steps cost more through forest and uphill, and less on roads and bridges. Nobody climbs more than two tiers in a step or enters open water without swimming or a bridge. Someone with no other way may scramble up to four tiers, at a high cost. A route is kept until it is walked, blocked or the goal changes, and fliers always go straight. A goal inside a building is replaced by its doorstep. People caught inside a lot may walk out through its walls. Someone who can reach fewer than 16 cells, because houses were finished around them on a spit of land, squeezes out past the corner of a house as a last resort. Connected stretches of walkable land are labelled once per terrain change, and gatherers only choose patches on their own stretch that no building covers. The land is cached per terrain version, and buildings and roads are cached by a key that reads all of them. The renderer walks each figure along the points it passed during the day, so it no longer cuts corners between daily positions.
 - **Fire.** The [US National Park Service](https://www.nps.gov/articles/wildland-fire-behavior.htm) describes the effects of heat, moisture and contiguous fuels. [OSHA](https://www.osha.gov/etools/shipyard/ship-repair/confined-spaces/oxygen-deficient) identifies oxygen enrichment as a fire risk. In the game heat and oxygen influence ignition, soil water acts as a proxy for fuel moisture, and a bounded neighbor search burns adjacent dry woodland. A fire consumes local trees and forage, reducing the timber available for settlement work. The spread radius and oxygen response are stylized. Smoke, wind-borne embers and fire damage to structures are outside this model.
 
 ## Performance
 
-Run `npm run bench` for generation and simulation measurements. The table records one run of version 0.4.2 under Node 26.13.1 on an AMD Ryzen 3 5300G desktop. Timings include garbage collection and may reflect concurrent work on this host. Other hardware and seeds will vary. The script first warms up with a default year. Each row then starts fresh with seed Elysium, wild starts for 0 and 2, village starts otherwise. State size is the byte length of a V8 serialization at the end of the run. Total browser memory also includes live objects, rendering, copies and caches.
+Run `npm run bench` for generation and simulation measurements. The table records one run of version 0.4.3 under Node 26.13.1 on an AMD Ryzen 3 5300G desktop. Timings include garbage collection and may reflect concurrent work on this host. Other hardware and seeds will vary. The script first warms up with a default year. Each row then starts fresh with seed Elysium, wild starts for 0 and 2, village starts otherwise. State size is the byte length of a V8 serialization at the end of the run. Total browser memory also includes live objects, rendering, copies and caches.
 
 | Planet grid | Start | Years | Generate ms | Advance ms | ms/day | End | Births | Deaths | Buildings | Final KiB |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-|384×192|0|1|75.5|28|0.232|0|0|0|0|7571|
-|384×192|2|1|62.7|41|0.342|3|1|0|2|7576|
-|384×192|144|1|82.4|189|1.579|148|4|0|74|7836|
-|384×192|500|1|141|607|5.062|507|7|0|229|8495|
-|384×192|1000|1|224.3|1125|9.371|1010|10|0|379|9319|
-|384×192|2000|1|299.3|1836|15.303|2000|0|0|485|10827|
-|512×256|2000|1|409.5|1778|14.815|2000|0|0|518|16772|
-|384×192|2|100|65.5|3750|0.312|0|4|6|5|7638|
-|384×192|144|100|69.1|76794|6.4|1958|2132|318|285|11231|
+|384×192|0|1|75.7|29|0.244|0|0|0|0|7571|
+|384×192|2|1|61.9|61|0.511|3|1|0|2|7576|
+|384×192|144|1|77.6|249|2.072|144|0|0|74|7847|
+|384×192|500|1|124.1|1005|8.377|507|7|0|232|8539|
+|384×192|1000|1|219|2276|18.968|1009|9|0|380|9407|
+|384×192|2000|1|380.7|4156|34.632|2000|0|0|482|11067|
+|512×256|2000|1|511.1|4250|35.415|2000|0|0|518|17019|
+|384×192|2|100|73.1|4729|0.394|1|6|7|4|7641|
+|384×192|144|100|66.9|101621|8.468|1764|1886|266|286|11091|
 
-Nothing else heavy ran at the same time, so these timings are lower than earlier tables that shared the processor. In a separate comparison over 15 years of three worlds with 150 to 260 residents, version 0.4 took 25–31% longer per resident per day than 0.3. Differences among short runs are noisy. The two founders established a settlement during year one. Their descendants lacked unrelated partners and that population eventually died out. Introducing newcomers can help. One crowded settlement on the largest grid used to run out of provisions. See [what changed](QA.md#the-mirren-famine).
+Nothing else heavy ran at the same time. Walking around obstacles roughly doubled the cost per day at 1,000 and 2,000 people, from 9.4 and 15.3 ms in 0.4.2 to 19.0 and 34.6 ms, and added about a third at 144 people. Route searches skip superseded entries, and most people still walk straight while nothing is in the way. The century from 144 founders ended with 1,764 people, against 1,958 in 0.4.2. In a separate comparison over 15 years of three worlds with 150 to 260 residents, version 0.4 took 25–31% longer per resident per day than 0.3. Differences among short runs are noisy. The two founders established a settlement during year one. Their descendants lacked unrelated partners and that population eventually died out. Introducing newcomers can help. One crowded settlement on the largest grid used to run out of provisions. See [what changed](QA.md#the-mirren-famine).
 
 The current limit is 2,000 living people. Live simulation updates each resident daily. The initial performance budgets for normal speed are 8 ms per day on desktop and 15 ms on mobile. The stress cases exceed those budgets on the test host. Longer skips run on a worker with cancellation. Family and afterlife archives can accumulate beyond the living population cap. The next scaling steps are household and cohort updates with identity-preserving transitions, worker forecasts and direct testing on physical devices.
 
@@ -49,25 +50,25 @@ The current limit is 2,000 living people. Live simulation updates each resident 
 
 | Premise | People | Towns | Food work | Farms | Buildings | Routes | Wars | Killed in war | Over water |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| Baseline | 574 | 4.0 | 6% | 41 | 104 | 1.0 | 0 | 0 | 0 |
-| No hunger | 611 | 4.0 | 0% | 0 | 74 | 0 | 0 | 0 | 0 |
-| Unlimited food | 658 | 4.0 | 0% | 0 | 77 | 0 | 0 | 0 | 0 |
-| Double appetite | 431 | 8.0 | 8% | 73 | 151 | 1.0 | 4.3 | 10 | 0 |
-| Flight | 603 | 4.0 | 4% | 46 | 113 | 1.3 | 0.5 | 1.3 | 20 |
-| Amphibious | 629 | 4.0 | 6% | 49 | 122 | 1.3 | 0.3 | 0.3 | 58 |
-| Little need for company | 561 | 9.0 | 4% | 52 | 146 | 3.0 | 1.8 | 3.3 | 0 |
-| Strong need for company | 503 | 5.8 | 6% | 40 | 104 | 0.8 | 10.3 | 13.8 | 0 |
-| Fed by sunlight | 612 | 4.0 | 1% | 8 | 80 | 0 | 0.5 | 2.0 | 0 |
-| Dependent on water | 324 | 3.0 | 6% | 27 | 75 | 0.3 | 0 | 0 | 0 |
-| Sleepless | 571 | 4.0 | 6% | 41 | 103 | 0.3 | 0 | 0 | 0 |
+| Baseline | 513 | 3.8 | 6% | 38 | 97 | 1.0 | 4.5 | 7.5 | 0 |
+| No hunger | 661 | 4.0 | 0% | 0 | 77 | 0 | 0.3 | 0.8 | 0 |
+| Unlimited food | 625 | 4.0 | 0% | 0 | 76 | 0 | 0 | 0 | 0 |
+| Double appetite | 362 | 6.0 | 11% | 62 | 127 | 2.3 | 9.3 | 11 | 0 |
+| Flight | 591 | 4.3 | 6% | 46 | 116 | 0.5 | 0.5 | 1.8 | 17 |
+| Amphibious | 626 | 4.0 | 6% | 50 | 123 | 2.5 | 0 | 0 | 39 |
+| Little need for company | 532 | 8.0 | 3% | 47 | 136 | 3.3 | 0.5 | 1.5 | 0 |
+| Strong need for company | 547 | 5.8 | 7% | 44 | 110 | 1.3 | 5.5 | 5.0 | 0 |
+| Fed by sunlight | 659 | 4.0 | 1% | 9 | 84 | 0.3 | 0.8 | 2.8 | 0.3 |
+| Dependent on water | 339 | 3.3 | 6% | 28 | 79 | 0.3 | 0.5 | 1.3 | 0 |
+| Sleepless | 546 | 4.0 | 7% | 40 | 101 | 1.3 | 1.5 | 1.5 | 0 |
 
-Wars counts every declaration in 60 years. Food work is the share of sampled adult days spent farming or gathering in the last quarter of the run. Most premises stayed at the four founding towns. With doubled appetites, or little need for company, people founded twice as many or more. Without hunger they opened no routes. Amphibious people settled the seabed. People who need water nearby grew the least.
+Wars counts every declaration in 60 years. Food work is the share of sampled adult days spent farming or gathering in the last quarter of the run. Most premises stayed near the four founding towns. With little need for company people founded twice as many, and with doubled appetites half as many again. Without hunger they opened no routes. Amphibious people settled the seabed. People who need water nearby, or eat twice as much, grew the least. Baseline worlds ended with 513 people, against 574 in 0.4.2, now that walkers go around buildings instead of through them. Premises without gathering, such as no hunger and unlimited food, ended exactly where they did before the gathering fix described in [QA](QA.md#walking).
 
-**War.** Premises that ended with more towns had most of the wars. Nobody fought under five premises: baseline, no hunger, unlimited food, dependence on water and sleeplessness. Of 70 wars across all runs, 38 were over faith, 14 over old wrongs, 11 over wealth and 7 over food. Food was a cause only with doubled appetites or a strong need for company.
+**War.** Doubled appetites and a strong need for company still had the most wars. Nobody fought under two premises: unlimited food and amphibious life. Of 93 wars across all runs, 39 were over old wrongs, 34 over faith, 14 over food and 6 over wealth. Baseline worlds, which had no wars in 0.4.2, had 18, 15 of them over old wrongs. War is sensitive to small changes in who meets whom.
 
-**Do towns learn, or just drift?** `npm run placebo -- 30` offers six 30-year worlds an institution that does nothing. Towns kept it 4 times in 23, against once in 16 in version 0.4.0. These samples are too small to say whether the rate changed. They kept shorter days 26 times in 26 and progressive taxes 9 in 19, and longer days 0 in 8. Shorter days are clearly learned. Progressive taxes probably are. No other institution was kept often enough to tell apart from chance, so do not read meaning into a single town's other laws.
+**Do towns learn, or just drift?** `npm run placebo -- 30` offers six 30-year worlds an institution that does nothing. Towns kept it 3 times in 18, against 4 in 23 in 0.4.2 and once in 16 in 0.4.0. These samples are too small to say whether the rate changed. They kept shorter days 29 times in 31 and progressive taxes 7 in 19, and longer days 0 in 12. Shorter days are clearly learned. Progressive taxes probably are. No other institution was kept often enough to tell apart from chance, so do not read meaning into a single town's other laws.
 
-**How far to trust this.** Four seeds show direction, not precise size. The mix of institutions differed little more between premises than between two seeds of one premise. The clearest gap is among the sleepless, who never lack rest: 6% of their towns had shorter days, against all baseline towns. Solitary people more often chose to live spread out. Differences show up in settlement, war, work and population more reliably than in law. Coefficients are invented, so results describe this model and not real humanity.
+**How far to trust this.** Four seeds show direction, not precise size. The mix of institutions differed little more between premises than between two seeds of one premise. The clearest gap is among the sleepless, who never lack rest: 6% of their towns had shorter days, against 94% of baseline towns. Differences show up in settlement, war, work and population more reliably than in law. Coefficients are invented, so results describe this model and not real humanity.
 
 ### How adaptation works
 

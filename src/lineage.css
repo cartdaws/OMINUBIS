@@ -21,10 +21,10 @@
   height: 13px;
   margin: 0 3px;
   border-radius: 50%;
-  box-shadow: 0 0 0 3px #fff2;
+  box-shadow: 0 0 0 3px var(--faint);
 }
 .kin-metrics {
-  border-block: 1px solid #efdfba1c;
+  border-block: 1px solid var(--rule);
   grid-template-columns: repeat(3, minmax(0, 1fr));
   margin: 12px 0;
   padding-block: 10px;
@@ -32,8 +32,8 @@
 }
 .kin-metrics b {
   display: block;
-  color: var(--bright);
-  font-weight: 550;
+  color: var(--ink);
+  font-weight: 620;
   margin: 3px 0;
 }
 .kin-metrics small {
@@ -45,25 +45,25 @@
   height: 6px;
   margin: 4px auto;
   border: 0;
-  background: #060e165e;
+  background: var(--faint);
 }
 .kin-metrics meter::-webkit-meter-bar {
   background: transparent;
   border: 0;
 }
 .kin-metrics meter::-webkit-meter-optimum-value {
-  background: #94cead;
+  background: var(--lapis);
 }
 .kin-node {
   width: 100%;
   min-width: 0;
   border-radius: 10px;
-  border: 1px solid #a5c2d234;
+  border: 1px solid var(--rule);
   padding: 9px 6px;
   gap: 4px;
   flex-direction: column;
   text-align: center;
-  background: #213242;
+  background: var(--sheet);
   line-height: 1.26;
 }
 .kin-node strong {
@@ -74,21 +74,25 @@
   font-size: 11px;
 }
 .kin-node small:first-child {
-  color: #a4d1bb;
+  color: #2f7d43;
 }
 .kin-node .i {
   margin-right: 4px;
   vertical-align: -2px;
 }
 .kin-node.kin-root {
-  border-color: var(--gold);
-  background: linear-gradient(140deg, #514435, #2b2c2d);
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--paper);
+}
+.kin-root small {
+  color: #f5f3eeb3;
 }
 .kin-root small:first-child {
-  color: var(--bright);
+  color: #fbfaf6;
 }
 .kin-node:hover {
-  border-color: var(--gold);
+  border-color: var(--ink);
 }
 .kin-parent {
   align-self: end;
@@ -121,7 +125,7 @@
   height: 10px;
   left: calc(25% - 2px);
   right: calc(25% - 2px);
-  border: solid var(--line);
+  border: solid var(--ink3);
   border-width: 0 1px 1px;
   border-radius: 0 0 6px 6px;
 }
@@ -130,7 +134,7 @@
   top: 100%;
   left: 50%;
   height: 14px;
-  border-left: 1px solid var(--line);
+  border-left: 1px solid var(--ink3);
 }
 .kin-parents::after {
   top: calc(100% + 10px);
@@ -158,7 +162,7 @@
 .kin-children::before {
   top: 0;
   bottom: 1px;
-  border-left: 1px solid var(--line);
+  border-left: 1px solid var(--ink3);
 }
 .kin-branch {
   padding: 13px 0 0 16px;
@@ -168,19 +172,19 @@
   top: 30px;
   left: 0;
   width: 16px;
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--ink3);
 }
 .kin-leaves {
   padding: 8px 0 0 9px;
   margin-left: 12px;
-  border-left: 1px solid var(--line);
+  border-left: 1px solid var(--ink3);
 }
 .kin-tracked {
   margin-bottom: 12px;
   padding: 0 10px;
-  background: #0614235e;
+  background: var(--sheet);
   border-radius: 12px;
-  border: 1px solid #a5c2d234;
+  border: 1px solid var(--rule);
 }
 .kin-tracked > div:first-child,
 .kin-suggest {
@@ -197,6 +201,6 @@
   margin-bottom: 6px;
 }
 .kin-tracked > .line {
-  color: var(--gold);
+  color: var(--lapis);
   font-size: 12px;
 }

@@ -14,7 +14,7 @@ import {
   type Point,
   type World,
 } from './model'
-import { POPULATION_LIMIT, landing, make } from './people'
+import { POPULATION_LIMIT, landing, make, occupied } from './people'
 
 // Two ways to be among people. A manifestation is seen but has no body. An
 // avatar is an ordinary resident whose will is yours: they tire, hunger, age
@@ -237,6 +237,9 @@ export function obey(w: World, p: Person, reach: number) {
       left = 0
     }
   }
+  // A house may have gone up on the spot. Its doorstep is as close as anyone can get.
+  const last = order.path.length === 1 ? order.path[0] : undefined
+  if (last && gridDistance(w, p, last) < 1.6 && occupied(w, last)) order.path.pop()
   if (!order.path.length) {
     delete a.order
     settle(w, p)

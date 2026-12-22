@@ -157,7 +157,16 @@ class Blocks {
 
 type Source = { x: number; y: number; z: number; v: number }
 type Vane = Source & { angle: number; turn: number }
-type Walker = { x: number; y: number; z: number; angle: number; stride: number; lift?: number }
+type Walker = {
+  x: number
+  y: number
+  z: number
+  angle: number
+  stride: number
+  lift?: number
+  /** Where the person has stood each day since the figure last caught up, oldest first. */
+  trail?: { x: number; z: number }[]
+}
 const sign = [-1, 1]
 
 /** Procedural architecture. Local +z is the front door. */
@@ -888,17 +897,42 @@ export class Props {
       stride: 0,
     }
     this.poses.set(id, pose)
-    const dx = targetX - pose.x,
-      dz = p.z - pose.z,
-      d = Math.sqrt(dx * dx + dz * dz)
+    // A figure retraces the places its person stood each day, so it follows the same way
+    // around walls and water. It strolls, hurries when fast time leaves it behind, and
+    // closes only a long gap, such as a skip, at once.
+    const trail = (pose.trail ??= [])
+    const end = trail[trail.length - 1] ?? pose
+    if (Math.abs(end.x - targetX) > 1e-6 || Math.abs(end.z - p.z) > 1e-6)
+      trail.push({ x: targetX, z: p.z })
+    let d = 0
+    for (let i = 0, a: { x: number; z: number } = pose; i < trail.length; a = trail[i++])
+      d += Math.hypot(trail[i].x - a.x, trail[i].z - a.z)
     const walking = d > 0.009 && !p.frozen
-    const step = d > 2 || dt === -1 ? 1 : Math.min(1, Math.max(0.017, dt * 1.1) / Math.max(0.001, d))
-    if (walking) {
-      pose.angle = Math.atan2(dx, dz)
-      pose.stride += step * d * 13
+    if (dt === -1 || d > 6 || trail.length > 24) {
+      pose.x = targetX
+      pose.z = p.z
+      trail.length = 0
+    } else {
+      let budget = Math.max(0.017, dt * Math.max(1.1, 3 * d))
+      while (budget > 0 && trail.length) {
+        const q = trail[0],
+          dx = q.x - pose.x,
+          dz = q.z - pose.z,
+          gap = Math.hypot(dx, dz)
+        if (gap > 1e-6) pose.angle = Math.atan2(dx, dz)
+        const moved = Math.min(gap, budget)
+        pose.stride += moved * 13
+        if (gap <= budget) {
+          pose.x = q.x
+          pose.z = q.z
+          trail.shift()
+        } else {
+          pose.x += (dx * moved) / gap
+          pose.z += (dz * moved) / gap
+        }
+        budget -= Math.max(moved, 1e-4)
+      }
     }
-    pose.x += dx * step
-    pose.z += dz * step
     // Flight is only visible in motion. Swimmers sit low in the water.
     const move = movement(w, p)
     const ground = height(w, pose)

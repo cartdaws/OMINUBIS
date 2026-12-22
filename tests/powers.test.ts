@@ -43,7 +43,7 @@ function stage(w: World, phrase: string): Selection[] {
   const requires: Record<string, string[]> = {
     'Break the alliance': ['Form an alliance'],
     'Negotiate a truce': ['Declare war'],
-    'Share knowledge with an ally': ['Teach cartography', 'Form an alliance'],
+    'Share knowledge with an ally': ['Teach sanitation', 'Form an alliance'],
     'Name this person heir': ['Establish a monarchy'],
     'Lift the embargo': ['Impose a trade embargo'],
     'Repeal economic laws': ['Tax the rich'],

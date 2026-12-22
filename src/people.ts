@@ -12,6 +12,7 @@ import {
   type Village,
   type Point,
   type Building,
+  type Tile,
 } from './model'
 import { localTemperature } from './sim'
 import {
@@ -228,6 +229,442 @@ function displace(w: World, p: Person, obstacles: Map<number, Building>, walking
   p.z = b.z + radius * Math.sin(angle)
 }
 
+// ——— Walking ———
+// People walk around buildings, cliffs and open water, preferring roads and
+// bridges. Open ground is crossed in a straight line. Fliers always go straight.
+// A route is kept until it is walked, blocked or the goal changes.
+
+/** The lie of the land, kept as plain numbers and rebuilt only when terrain changes. */
+type Land = {
+  version: number
+  /** Height above the sea, with water counted as zero. */
+  level: Float32Array
+  /** 1 on dry land or a bridge, 2 in shallows, 0 in open water. */
+  floor: Uint8Array
+  trees: Uint8Array
+  /** Which stretch of walkable land each cell belongs to, worked out when first needed. */
+  region?: Int32Array
+}
+const lands = new WeakMap<World, Land>()
+function land(w: World): Land {
+  const known = lands.get(w)
+  if (known?.version === w.terrainVersion && known.level.length === w.tiles.length) return known
+  const n = w.tiles.length
+  const made: Land = {
+    version: w.terrainVersion,
+    level: new Float32Array(n),
+    floor: new Uint8Array(n),
+    trees: new Uint8Array(n),
+  }
+  for (let k = 0; k < n; k++) {
+    const t = w.tiles[k]
+    made.level[k] = Math.max(0, t.h)
+    made.floor[k] = t.h > 0 || t.bridge ? 1 : t.h > -3 ? 2 : 0
+    made.trees[k] = Math.min(2, t.trees)
+  }
+  lands.set(w, made)
+  return made
+}
+/** Label each stretch of land that walkers can cross without swimming or climbing a cliff. */
+function regions(w: World, l: Land) {
+  if (l.region) return l.region
+  const n = l.floor.length,
+    size = w.config.size
+  const region = new Int32Array(n).fill(-1),
+    queue = new Int32Array(n)
+  let label = 0
+  for (let s = 0; s < n; s++) {
+    if (region[s] >= 0 || l.floor[s] !== 1) continue
+    let head = 0,
+      tail = 0
+    queue[tail++] = s
+    region[s] = label
+    while (head < tail) {
+      const k = queue[head++]
+      const x = k % size,
+        z = (k - x) / size
+      for (let dz = -1; dz <= 1; dz++)
+        for (let dx = -1; dx <= 1; dx++) {
+          const j = cell(w, x + dx, z + dz)
+          if (j < 0 || region[j] >= 0 || l.floor[j] !== 1 || Math.abs(l.level[j] - l.level[k]) > 2)
+            continue
+          region[j] = label
+          queue[tail++] = j
+        }
+    }
+    label++
+  }
+  return (l.region = region)
+}
+/** Whether a walker can get from one place to the other without swimming or climbing a cliff. */
+function sameLand(w: World, a: Point, b: Point, g: Ground) {
+  const region = regions(w, g.land)
+  const i = at(w, a),
+    j = at(w, b)
+  return i < 0 || j < 0 || region[i] < 0 || region[i] === region[j]
+}
+type Ground = {
+  obstacles: Map<number, Building>
+  /** 1 where a wall stands, 2 on roads and bridges. */
+  cells: Uint8Array
+  /** 1 within three tiles of a road, where a straight walk may miss a better way. */
+  near: Uint8Array
+  land: Land
+}
+const cell = (w: World, x: number, z: number) => {
+  const n = w.config.size
+  if (z < 0 || z >= (w.config.planet ? n / 2 : n)) return -1
+  if (!w.config.planet && (x < 0 || x >= n)) return -1
+  return z * n + wrap(x, n)
+}
+const at = (w: World, p: Point) => cell(w, Math.round(p.x), Math.round(p.z))
+const wall = (g: Ground, k: number) => g.cells[k] === 1
+const center = (w: World, k: number): Point => ({ x: w.tiles[k].x, z: w.tiles[k].z })
+/**
+ * Whether one step is allowed: 2 on a dry, gentle step, 1 when
+ * scrambling up a steep bank, the fallback for someone with no easier way. Only swimmers enter water.
+ */
+function footing(g: Ground, m: Movement, a: number, b: number, scramble: boolean) {
+  if (m.fly) return 2
+  const { level, floor } = g.land
+  const climb = Math.abs(level[a] - level[b])
+  if ((floor[b] === 1 || m.swim) && climb <= 2) return 2
+  return scramble && floor[b] === 1 && climb <= 4 ? 1 : 0
+}
+/** Nearest open cell to a point, searched outward in rings. */
+function clearing(w: World, g: Ground, p: Point, m: Movement, start = 0) {
+  const x0 = Math.round(p.x),
+    z0 = Math.round(p.z)
+  for (let r = start; r <= 3; r++)
+    for (let dz = -r; dz <= r; dz++)
+      for (let dx = -r; dx <= r; dx++) {
+        if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue
+        const k = cell(w, x0 + dx, z0 + dz)
+        if (k >= 0 && (m.swim || m.fly || g.land.floor[k] === 1) && !wall(g, k)) return center(w, k)
+      }
+}
+/**
+ * Whether a straight walk crosses only open, gentle ground. Leaving a lot one stands in is allowed,
+ * and so is squeezing past houses for someone they have shut in.
+ */
+function clear(
+  w: World,
+  g: Ground,
+  m: Movement,
+  a: Point,
+  b: Point,
+  scramble: boolean,
+  squeeze = false
+) {
+  const dx = deltaX(w, a.x, b.x),
+    dz = b.z - a.z
+  const count = Math.ceil(Math.hypot(dx, dz) * 4)
+  let k = at(w, a),
+    inside = wall(g, k)
+  for (let i = 1; i <= count; i++) {
+    const j = cell(w, Math.round(a.x + (dx * i) / count), Math.round(a.z + (dz * i) / count))
+    if (j === k) continue
+    if (j < 0 || (wall(g, j) && !inside && !squeeze) || !footing(g, m, k, j, scramble)) return false
+    inside &&= wall(g, j)
+    k = j
+  }
+  return true
+}
+// Search state is reused between calls and reset by stamping, not clearing.
+let search:
+  | { cost: Float64Array; best: Float64Array; back: Int32Array; stamp: Uint32Array; now: number }
+  | undefined
+const heap: number[] = [],
+  keys: number[] = [],
+  ties: number[] = []
+/** Cheapest route between two places, last step first, or nothing if no way is found. */
+export function route(
+  w: World,
+  from: Point,
+  to: Point,
+  m: Movement,
+  g: Ground,
+  scramble = false,
+  squeeze = false
+): Point[] | undefined {
+  const start = at(w, from),
+    goal = at(w, to)
+  if (start < 0 || goal < 0) return
+  const { level, floor, trees } = g.land,
+    { cells } = g,
+    { fly, swim } = m
+  if (wall(g, goal) || !(m.fly || m.swim || floor[goal] === 1)) return
+  // Walking to the middle of one's own cell first keeps every later step between neighbours.
+  const begin = center(w, start)
+  if (start === goal) return [position(to), begin]
+  // Open ground is crossed straight, unless a road runs nearby.
+  if (!g.near[start] && !g.near[goal] && clear(w, g, m, begin, to, scramble))
+    return [position(to), begin]
+  const size = w.tiles.length
+  if (search?.cost.length !== size)
+    search = {
+      cost: new Float64Array(size),
+      best: new Float64Array(size),
+      back: new Int32Array(size),
+      stamp: new Uint32Array(size),
+      now: 0,
+    }
+  const f = search
+  const now = ++f.now
+  const n = w.config.size,
+    rows = w.config.planet ? n / 2 : n,
+    planet = w.config.planet
+  const sx = start % n,
+    sz = (start - sx) / n,
+    gx = goal % n,
+    gz = (goal - gx) / n
+  // Horizontal offsets are measured from the start, the short way round a planet.
+  const east = (x: number) => {
+    let d = x - sx
+    if (planet) d = d > n / 2 ? d - n : d < -n / 2 ? d + n : d
+    return d
+  }
+  const ex = east(gx)
+  // Detours may wander a little beyond the straight line, never far.
+  const span = Math.ceil(Math.max(Math.abs(ex), Math.abs(gz - sz)) / 2) + 10
+  const mx = ex / 2,
+    mz = (sz + gz) / 2
+  const guess = (x: number, z: number) => {
+    const dx = Math.abs(east(x) - ex),
+      dz = Math.abs(z - gz)
+    return 0.9 * (Math.max(dx, dz) + 0.414 * Math.min(dx, dz))
+  }
+  heap.length = keys.length = ties.length = 0
+  let order = 0,
+    looked = 0
+  // A binary heap ordered by estimate, then by insertion, keeps routes deterministic.
+  const push = (estimate: number, k: number) => {
+    let i = heap.length
+    const tie = ++order
+    heap.push(estimate)
+    keys.push(k)
+    ties.push(tie)
+    while (i > 0) {
+      const j = (i - 1) >> 1
+      if (heap[j] < estimate || (heap[j] === estimate && ties[j] < tie)) break
+      heap[i] = heap[j]
+      keys[i] = keys[j]
+      ties[i] = ties[j]
+      i = j
+    }
+    heap[i] = estimate
+    keys[i] = k
+    ties[i] = tie
+  }
+  const pop = () => {
+    const k = keys[0]
+    const e = heap.pop()!,
+      last = keys.pop()!,
+      tie = ties.pop()!
+    const length = heap.length
+    if (length) {
+      let i = 0
+      for (;;) {
+        const l = 2 * i + 1,
+          r = l + 1
+        let s = -1,
+          se = e,
+          st = tie
+        if (l < length && (heap[l] < se || (heap[l] === se && ties[l] < st))) {
+          s = l
+          se = heap[l]
+          st = ties[l]
+        }
+        if (r < length && (heap[r] < se || (heap[r] === se && ties[r] < st))) s = r
+        if (s < 0) break
+        heap[i] = heap[s]
+        keys[i] = keys[s]
+        ties[i] = ties[s]
+        i = s
+      }
+      heap[i] = e
+      keys[i] = last
+      ties[i] = tie
+    }
+    return k
+  }
+  const neighbour = (x: number, z: number) => {
+    if (z < 0 || z >= rows) return -1
+    if (x < 0 || x >= n) {
+      if (!planet) return -1
+      x = x < 0 ? x + n : x - n
+    }
+    return z * n + x
+  }
+  f.cost[start] = 0
+  f.stamp[start] = now
+  f.best[start] = guess(sx, sz)
+  push(f.best[start], start)
+  while (heap.length) {
+    const top = heap[0]
+    const k = pop()
+    // An entry overtaken by a cheaper way to the same cell has nothing new to offer.
+    if (top > f.best[k]) continue
+    if (k === goal) {
+      const path: Point[] = [position(to)]
+      for (let c = k; c !== start; c = f.back[c]) path.push(center(w, c))
+      path.push(begin)
+      return path
+    }
+    if (++looked > 1500) return
+    const x = k % n,
+      z = (k - x) / n,
+      rx = east(x),
+      here = f.cost[k],
+      height = level[k]
+    // Someone caught inside a lot walks out through it.
+    const inside = cells[k] === 1
+    for (let dz = -1; dz <= 1; dz++)
+      for (let dx = -1; dx <= 1; dx++) {
+        if (!dx && !dz) continue
+        const ox = rx + dx,
+          oz = z + dz
+        if (Math.abs(ox - mx) > span || Math.abs(oz - mz) > span) continue
+        const j = neighbour(x + dx, oz)
+        if (j < 0 || (cells[j] === 1 && j !== goal && !inside && !squeeze)) continue
+        const climb = Math.abs(level[j] - height)
+        const step = fly
+          ? 2
+          : (floor[j] === 1 || swim) && climb <= 2
+            ? 2
+            : scramble && floor[j] === 1 && climb <= 4
+              ? 1
+              : 0
+        if (!step) continue
+        // No cutting the corner of a wall or a cliff.
+        if (dx && dz && !inside) {
+          const a = neighbour(x + dx, z),
+            b = neighbour(x, z + dz)
+          if (a < 0 || b < 0 || (!squeeze && (cells[a] === 1 || cells[b] === 1))) continue
+          if (!footing(g, m, k, a, scramble) || !footing(g, m, k, b, scramble)) continue
+        }
+        const price =
+          here +
+          (dx && dz ? 1.414 : 1) * (cells[j] === 2 ? 0.6 : 1 + 0.15 * trees[j]) +
+          0.4 * climb +
+          (step === 1 ? 4 : 0) +
+          (cells[j] === 1 && (squeeze || !inside) ? 6 : 0)
+        if (f.stamp[j] === now && price >= f.cost[j]) continue
+        f.stamp[j] = now
+        f.cost[j] = price
+        f.back[j] = k
+        const hx = Math.abs(ox - ex),
+          hz = Math.abs(oz - gz)
+        f.best[j] = price + 0.9 * (Math.max(hx, hz) + 0.414 * Math.min(hx, hz))
+        push(f.best[j], j)
+      }
+  }
+}
+/** Whether someone can reach only a handful of cells, as when houses finish around them. */
+function shutIn(w: World, g: Ground, p: Point, m: Movement) {
+  const start = at(w, p)
+  if (start < 0 || m.fly) return false
+  const seen = new Set([start]),
+    queue = [start]
+  const n = w.config.size
+  while (queue.length) {
+    const k = queue.pop()!
+    const x = k % n,
+      z = (k - x) / n
+    for (const [dx, dz] of [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ]) {
+      const j = cell(w, x + dx, z + dz)
+      if (j < 0 || seen.has(j) || wall(g, j) || !footing(g, m, k, j, true)) continue
+      seen.add(j)
+      if (seen.size >= 16) return false
+      queue.push(j)
+    }
+  }
+  return true
+}
+/** Walk part of a day along a route. Returns false if the way ahead is now closed. */
+function stride(
+  w: World,
+  p: Person,
+  reach: number,
+  m: Movement,
+  g: Ground,
+  scramble: boolean,
+  squeeze = false
+) {
+  const path = p.path!
+  let left = reach
+  while (left > 0 && path.length) {
+    const next = path[path.length - 1]
+    const d = gridDistance(w, p, next)
+    const step = Math.min(d, left)
+    const to =
+      d <= left
+        ? { x: next.x, z: next.z }
+        : { x: p.x + (deltaX(w, p.x, next.x) * step) / d, z: p.z + ((next.z - p.z) * step) / d }
+    if (!clear(w, g, m, p, to, scramble, squeeze)) return false
+    p.x = w.config.planet ? wrap(to.x, w.config.size) : to.x
+    p.z = to.z
+    if (d <= left) path.pop()
+    left -= Math.max(step, 0.01)
+  }
+  if (!path.length) delete p.path
+  return true
+}
+/** What walkers must go around, and the roads they prefer. */
+export const ground = (w: World) => grounds(w)
+/** Whether a point lies inside a building, where nobody can stand. */
+export const occupied = (w: World, p: Point) => wall(grounds(w), at(w, p))
+// Rebuilt only when buildings, roads or terrain change. The key reads every building and road
+// so that no change can be missed, however it was made.
+const grounded = new WeakMap<World, { key: string; ground: Ground }>()
+function grounds(w: World): Ground {
+  let sum = 0,
+    roads = 0
+  for (const b of w.buildings)
+    sum = (sum * 31 + b.id * 7 + b.x * 3 + b.z + (b.kind === 'Farm' ? 1 : 0)) % 1e9
+  for (const v of w.villages)
+    for (const r of v.roads) {
+      roads++
+      sum = (sum * 31 + r.x * 3 + r.z) % 1e9
+    }
+  const key = [w.terrainVersion, w.tiles.length, w.buildings.length, roads, sum].join('/')
+  const known = grounded.get(w)
+  if (known?.key === key) return known.ground
+  const ground = build(w)
+  grounded.set(w, { key, ground })
+  return ground
+}
+function build(w: World): Ground {
+  const obstacles = footprints(w)
+  const cells = new Uint8Array(w.tiles.length)
+  for (const v of w.villages)
+    for (const r of v.roads) {
+      const k = at(w, r)
+      if (k >= 0) cells[k] = 2
+    }
+  const terrain = land(w)
+  for (let k = 0; k < cells.length; k++) if (terrain.floor[k] === 1 && w.tiles[k].h <= 0) cells[k] = 2
+  const near = new Uint8Array(w.tiles.length)
+  for (let k = 0; k < cells.length; k++)
+    if (cells[k] === 2) {
+      const x = w.tiles[k].x,
+        z = w.tiles[k].z
+      for (let dz = -3; dz <= 3; dz++)
+        for (let dx = -3; dx <= 3; dx++) {
+          const j = cell(w, x + dx, z + dz)
+          if (j >= 0) near[j] = 1
+        }
+    }
+  // Walls stand on every cell of a building's lot. A well fills only its middle.
+  for (const [k, b] of obstacles) if (b.kind !== 'Well' || k === at(w, b)) cells[k] = 1
+  return { obstacles, cells, near, land: terrain }
+}
+
 export function avoidBuildings(w: World) {
   const obstacles = footprints(w)
   for (const p of w.people) if (!p.frozen) displace(w, p, obstacles, false)
@@ -311,16 +748,24 @@ function profession(w: World, c: Community, p: Person) {
   return random(w) < 0.22 ? 'Woodcutter' : 'Forager'
 }
 
-function seek(w: World, c: Community, p: Person, gather: boolean) {
+function seek(w: World, c: Community, p: Person, gather: boolean, ground: Ground) {
+  const goal = aim(w, c, p, gather, ground)
+  // Nobody aims for the inside of a wall. Builders and worshippers stop at the doorstep.
+  return wall(ground, at(w, goal)) ? (clearing(w, ground, goal, movement(w, p), 1) ?? goal) : goal
+}
+function aim(w: World, c: Community, p: Person, gather: boolean, ground: Ground) {
   const sight = !gather && drawn(w, p)
   if (sight) return sight
   if (gather) {
     // Sample local patches, away from depleted cells. Always draw food from actual land.
     const center = gridDistance(w, p, c.v) > 12 ? c.v : p
+    // Rich patches across water, up a cliff or under a house are no use to someone who cannot get there.
+    const move = movement(w, p),
+      free = move.fly || move.swim
     let t = tile(w, center)!
     for (let i = 0; i < 5; i++) {
-      const q = tile(w, nearby(w, center, 4, movement(w, p)))!
-      if (q.food > t.food) t = q
+      const q = tile(w, nearby(w, center, 4, move))!
+      if (q.food > t.food && (free || sameLand(w, p, q, ground)) && !wall(ground, at(w, q))) t = q
     }
     return position(t)
   }
@@ -340,13 +785,8 @@ function seek(w: World, c: Community, p: Person, gather: boolean) {
   return nearby(w, c.v, p.age < workAge ? 3 : keeps(c.v, 'apart') ? 14 : 7, movement(w, p))
 }
 
-function work(
-  w: World,
-  c: Community,
-  p: Person,
-  obstacles: Map<number, Building>,
-  body: ReturnType<typeof adaptations>
-) {
+function work(w: World, c: Community, p: Person, ground: Ground, body: ReturnType<typeof adaptations>) {
+  const { obstacles } = ground
   if (p.action === 'Migrating') return
   displace(w, p, obstacles, false)
   const adult = p.age >= workAge
@@ -397,19 +837,57 @@ function work(
                   : p.job === 'Scholar'
                     ? 'Studying'
                     : 'Exploring'
-  if (!p.target || gridDistance(w, p, p.target) < 0.5 || p.action !== nextAction)
-    p.target = seek(w, c, p, gather)
+  if (!p.target || gridDistance(w, p, p.target) < 0.5 || p.action !== nextAction) {
+    p.target = seek(w, c, p, gather, ground)
+    delete p.path
+  }
   p.action = nextAction
+  const reach = (adult ? 0.76 : 0.48) * body.speed * clamp(p.genes.strength, 0.7, 1.35)
+  const move = movement(w, p)
   const length = gridDistance(w, p, p.target)
-  if (length > 0) {
-    const scale = Math.min(
-      1,
-      ((adult ? 0.76 : 0.48) * body.speed * clamp(p.genes.strength, 0.7, 1.35)) / length
-    )
+  if (length > 0 && move.fly) {
+    const scale = Math.min(1, reach / length)
     const next = { x: p.x + deltaX(w, p.x, p.target.x) * scale, z: p.z + (p.target.z - p.z) * scale }
     if (w.config.planet) next.x = wrap(next.x, w.config.size)
-    if (reachable(movement(w, p), tile(w, next))) Object.assign(p, next)
-    else p.target = undefined
+    Object.assign(p, next)
+  } else if (length > 0) {
+    // While the way ahead is clear people walk straight on, and plan only once something is in the way.
+    const target = p.target
+    const ahead = (d: number) => {
+      const f = Math.min(1, d / length)
+      return { x: p.x + deltaX(w, p.x, target.x) * f, z: p.z + (target.z - p.z) * f }
+    }
+    if (!p.path && !wall(ground, at(w, p)) && clear(w, ground, move, p, ahead(reach + 1.5), false)) {
+      const to = ahead(reach)
+      p.x = w.config.planet ? wrap(to.x, w.config.size) : to.x
+      p.z = to.z
+    } else if (p.path) {
+      // A way that has closed since it was planned is planned again tomorrow.
+      if (!stride(w, p, reach, move, ground, !!p.scramble, !!p.squeeze)) delete p.path
+    } else {
+      delete p.scramble
+      delete p.squeeze
+      p.path = route(w, p, target, move, ground)
+      if (!p.path && (p.path = route(w, p, target, move, ground, true))) p.scramble = true
+      // Houses finished around someone can shut them in. They squeeze out past a corner.
+      if (
+        !p.path &&
+        shutIn(w, ground, p, move) &&
+        (p.path = route(w, p, target, move, ground, true, true))
+      )
+        p.scramble = p.squeeze = true
+      // A goal nobody can reach is given up for something close by.
+      if (!p.path || !stride(w, p, reach, move, ground, !!p.scramble, !!p.squeeze)) {
+        delete p.path
+        const near = clearing(w, ground, nearby(w, p, 2, move), move)
+        const way = near && route(w, p, near, move, ground, true)
+        p.target = way ? near : undefined
+        if (way) {
+          p.path = way
+          p.scramble = true
+        }
+      }
+    }
   }
   displace(w, p, obstacles, true)
   p.energy = sleepless ? 100 : Math.max(0, p.energy - (13 + (gather ? 2 : 0)) * body.energy * toil)
@@ -707,7 +1185,7 @@ export function peopleDay(w: World) {
     ids.set(p.id, p)
     areas.get(p.village)!.residents.push(p)
   }
-  const obstacles = footprints(w)
+  const ground = grounds(w)
   const startDeaths = w.deaths
   for (const c of areas.values()) {
     if (!c.v.frozen)
@@ -739,7 +1217,7 @@ export function peopleDay(w: World) {
       p.age++
       if (p.life?.grief) p.life.grief--
       const body = adaptations(w, p)
-      work(w, c, p, obstacles, body)
+      work(w, c, p, ground, body)
       const intake =
         (p.age < workAge ? 0.5 : 1) * p.genes.metabolism * diet(w, p) * (p.pregnant ? 1.1 : 1)
       const sun = basking(w, p) * (keeps(c.v, 'noon') ? 1.25 : 1)
