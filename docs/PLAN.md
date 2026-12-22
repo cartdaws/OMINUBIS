@@ -102,6 +102,12 @@ Version 0.4.3 gives people real pathfinding. They walk around buildings, cliffs 
 - Extend soul retention to optional player-defined realms, judgment, communication and reincarnation. Preserve the distinction between the actual universe rules and residents' beliefs about death.
 - Test restoration over schema changes, intervention expiry, local stasis, soul identity and many independently evolving branches.
 
+Progress so far:
+
+- The journal is done. Timelines record every act and keep fingerprinted, compressed frames. History replays to any year, and an act in the past starts a branch. Divergence and pruning are handled, and the timeline tree is shown on the Worlds page. Saves carry a schema number and older saves are upgraded. A 0.4.4 fixture checks restoration and intervention expiry.
+- At the player's request, the avatar can now be steered directly in first person or over the shoulder, and the models were redrawn. People have jointed limbs, faces, hair and work poses. Roofs are sloped and tiled. Trees, palms, rocks, crops and clouds are faceted shapes instead of cubes.
+- Still to do: the experiment and investigation panels, realms, judgment, communication and reincarnation, and tests of soul identity and stasis.
+
 ### 6. The Living Universe
 
 - Use spatially partitioned regions and population cohorts, preserving observed individuals and households across transitions. Move routine ticks and preview workloads to workers with incremental state transfer. Benchmark each scale before expanding.

@@ -9,6 +9,8 @@ export type Power = {
   apply: (ctx: Context) => void
   /** Says exactly what will happen, once check has passed. */
   describe?: (ctx: Context) => string
+  /** Ordinary acts of a mortal body: nobody witnesses a miracle and the chronicle stays quiet. */
+  quiet?: boolean
 }
 
 type Effect = string | (() => void)

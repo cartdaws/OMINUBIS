@@ -95,7 +95,7 @@ In six 30-year worlds, congregations split, displaced their parents and died out
 
 ### Presence and the avatar
 
-A presence is seen within nine tiles. Its effect on each witness fades with repetition. The avatar is an ordinary resident who follows your orders between the needs of its body. Witnesses of a wonder suspect it in proportion to what they saw. They repeat it to friends, who believe them according to trust. When a known avatar dies, some of those who knew lose faith and others hold more tightly.
+A presence is seen within nine tiles. Its effect on each witness fades with repetition. The avatar is an ordinary resident who follows your orders between the needs of its body. After **Take control of this body**, it does nothing on its own. It stays where you walked it and tires as anyone does. The player's walking on screen is written into the world as **Step here**, a move of at most eight tiles to an open tile. Nobody witnesses it and the chronicle does not mention it, because it is an ordinary act. Witnesses of a wonder suspect it in proportion to what they saw. They repeat it to friends, who believe them according to trust. When a known avatar dies, some of those who knew lose faith and others hold more tightly.
 
 ### Decrees
 

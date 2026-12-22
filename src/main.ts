@@ -45,6 +45,9 @@ import { actEntry, appliedBy, framesOf, lineage, nearest, speciesEntry, type Tim
 import { WORLD_SCHEMA } from './schema'
 import { worlds as worldsPage } from './eternityUI'
 import type { WorkerReply } from './worker'
+import { Pilot, type View } from './control'
+import { embodied } from './presence'
+import { landing, occupied } from './people'
 import { plan, forecast, enact, unknown, type Plan } from './divine'
 import { YEAR } from './model'
 import { domainOf, lookup } from './powers'
@@ -125,6 +128,71 @@ const panel = $('#panel'),
 $('#hud').innerHTML = hud()
 const input = $<HTMLInputElement>('#words')
 const scene = init()
+// Development builds expose the scene for measuring scripts.
+if (import.meta.env.DEV) Object.assign(window, { scene })
+// Walking a body yourself. See control.ts.
+const pilot = new Pilot($<HTMLCanvasElement>('#scene'), {
+  interact(id) {
+    if (document.pointerLockElement) document.exitPointerLock()
+    selection = { person: id }
+    show('inspect')
+  },
+  stop: () => stopPilot(),
+  view: (v) => scene.look(v),
+})
+/** Do something to the world without a preview, recorded in the journal like any act. */
+function quietly(text: string, aim: Selection = {}) {
+  const p = plan(w, text, aim)
+  if (p.error) return p.error
+  keeper.record(w, actEntry(w, p, text, aim))
+  enact(w, p)
+}
+function startPilot(view: View) {
+  const body = embodied(w)
+  if (!body) {
+    toast('First walk among them as a mortal: try “Live as a human”.')
+    return
+  }
+  if (w.avatar!.order?.kind !== 'held') {
+    const error = quietly('Take control of this body')
+    if (error) return toast(error)
+  }
+  close()
+  selection = {}
+  following = false
+  const drawn = scene.where(body.id)
+  const kind = body.species ? w.species?.[body.species - 1] : undefined
+  pilot.start(body, drawn ?? body, drawn?.angle ?? 0, view, kind?.stature ?? 1)
+  scene.look(view)
+  document.body.classList.add('piloting')
+  toast(
+    view === 'first' ? 'You see through ' + body.name + '’s eyes.' : 'You walk as ' + body.name + '.'
+  )
+}
+/** Write where the body has been walked into the world, as a quiet act. */
+function syncPilot() {
+  if (!pilot.active) return
+  const body = embodied(w)
+  if (!body) return stopPilot()
+  const spot = pilot.spot(w, (q) => !!landing(w, q) && !occupied(w, q))
+  if (spot && Math.hypot(spot.x - body.x, spot.z - body.z) >= 0.5) quietly('Step here', { point: spot })
+}
+/** Long walks are written down every few tiles, so each step stays short. */
+function strayed() {
+  const body = embodied(w)
+  return !!body && worldDistance(w, body, pilot) > 5
+}
+function stopPilot() {
+  if (!pilot.active) return
+  if (embodied(w)) {
+    syncPilot()
+    quietly('Live as they do')
+  } else toast('The body you walked in is gone.')
+  pilot.stop()
+  scene.release()
+  scene.pilot = undefined
+  document.body.classList.remove('piloting')
+}
 function init() {
   try {
     return new Scene($<HTMLCanvasElement>('#scene'), pick)
@@ -165,6 +233,12 @@ function mark() {
   checkpoints.length = Math.min(checkpoints.length, w.config.size > 64 || w.people.length > 500 ? 5 : 10)
 }
 function replace(next: World, reset = true) {
+  if (pilot.active) {
+    pilot.stop()
+    scene.release()
+    scene.pilot = undefined
+    document.body.classList.remove('piloting')
+  }
   input.value = ''
   close()
   selection = {}
@@ -499,6 +573,8 @@ function preview(s: string) {
     show('species')
     return
   }
+  // Where the body was walked counts before anything is judged.
+  syncPilot()
   input.value = s
   pendingAim = target()
   const p = plan(w, s, pendingAim)
@@ -694,6 +770,9 @@ async function act(action: string) {
       if (scene.inOrbit && position()) scene.focus(position()!, 1.5)
       else scene.globe()
       selection = {}
+      break
+    case 'pilot':
+      startPilot(id === 'third' ? 'third' : 'first')
       break
     case 'edit-species':
       if (speciesDraft) open('species', editor(w, speciesDraft), true)
@@ -1075,6 +1154,10 @@ panel.onsubmit = async (ev) => {
 }
 window.addEventListener('keydown', (ev) => {
   if (ev.key === 'Escape') {
+    if (pilot.active && !page && !document.pointerLockElement) {
+      stopPilot()
+      return
+    }
     if (!page) {
       following = false
       selection = {}
@@ -1102,6 +1185,7 @@ window.addEventListener('keydown', (ev) => {
     act('pause')
   }
   if ('12345'.includes(ev.key)) speedTo(speeds[+ev.key - 1][0])
+  if (pilot.active) return
   if (ev.key.toLowerCase() === 'g') void act('globe')
   if (ev.key === 'q' || ev.key === 'e') scene.orbit(ev.key === 'q' ? -0.5 : 0.5)
 })
@@ -1121,6 +1205,7 @@ function frame(now: number) {
     const ticks = Math.floor(clock / DAY)
     w.clock = clock - ticks * DAY
     if (ticks) {
+      syncPilot()
       const prev = Math.floor(w.day / 30)
       for (let i = 0; i < ticks; i++) {
         advance(w, 1)
@@ -1145,7 +1230,24 @@ function frame(now: number) {
     tick()
     lastTick = now
   }
-  const p = following && position()
+  if (pilot.active && !modal) {
+    const body = embodied(w)
+    if (!body) stopPilot()
+    else {
+      pilot.step(w, body, Math.min(dt, 0.25), (id) => scene.where(id))
+      if (strayed()) syncPilot()
+      scene.pilot = {
+        id: body.id,
+        x: pilot.x,
+        z: pilot.z,
+        heading: pilot.heading,
+        pitch: pilot.pitch,
+        moved: pilot.moved,
+        scale: pilot.scale,
+      }
+    }
+  } else if (scene.pilot) scene.pilot = { ...scene.pilot, moved: 0 }
+  const p = following && !pilot.active && position()
   if (p) scene.focus(p)
   scene.rate = speed
   scene.update(w, dt, paused, selection)

@@ -821,6 +821,12 @@ function work(w: World, c: Community, p: Person, ground: Ground, body: ReturnTyp
     if (order?.kind === 'rest') delete w.avatar!.order
     return
   }
+  if (order?.kind === 'held') {
+    // The player is walking this body. It stays where it was put and tires as anyone does.
+    p.action = 'Exploring'
+    if (!sleepless) p.energy = Math.max(0, p.energy - 9 * body.energy)
+    return
+  }
   if (order?.kind === 'go') {
     obey(w, p, 0.76 * body.speed * clamp(p.genes.strength, 0.7, 1.35))
     if (!sleepless) p.energy = Math.max(0, p.energy - 13 * body.energy)

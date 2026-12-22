@@ -225,11 +225,15 @@ export function embodiment(w: World, p: Person) {
           ? `Walking to ${order.goal.x}, ${order.goal.z} · ${plural(order.path.length, 'step')} left`
           : order.kind === 'rest'
             ? 'Resting'
-            : 'Working as a ' + order.job.toLowerCase()
+            : order.kind === 'held'
+              ? 'Going wherever you walk'
+              : 'Working as a ' + order.job.toLowerCase()
     ) +
     row('Know who you are', num(certain)) +
     row('Suspect something', num(known.filter((x) => x < 1 && x > 0.15).length)) +
     '<div class="flex">' +
+    btn('pilot:first', 'Walk in first person', 'ScanEye', 'gold') +
+    btn('pilot:third', 'Over the shoulder', 'Footprints', 'chip') +
     btn('utter', 'Say something', 'Feather', 'chip') +
     command('Rest this body', 'Rest', 'Moon') +
     command('Multiply the bread', 'Multiply bread', 'Wheat') +

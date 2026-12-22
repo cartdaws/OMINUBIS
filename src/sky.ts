@@ -2,13 +2,15 @@ import * as T from 'three'
 import { clamp, type Point } from './model'
 
 const cube = new T.BoxGeometry()
-const cloudMaterial = new T.MeshLambertMaterial()
+/** Clouds are heaps of soft, faceted puffs. */
+const puffGeometry = new T.IcosahedronGeometry(0.5, 1)
+const cloudMaterial = new T.MeshLambertMaterial({ flatShading: true })
 const transform = new T.Matrix4()
 
 // Strong underside shading keeps the little banks of cumulus distinct from snow.
 function cloud(seed: number) {
   const rand = () => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296
-  const bank = new T.InstancedMesh(cube, cloudMaterial, 36)
+  const bank = new T.InstancedMesh(puffGeometry, cloudMaterial, 36)
   const block = (x: number, y: number, z: number, w: number, h: number, d: number, c: number) => {
     bank.setMatrixAt(bank.count, transform.makeScale(w, h, d).setPosition(x, y + h * 0.5, z))
     bank.setColorAt(bank.count++, new T.Color(c))
@@ -17,9 +19,9 @@ function cloud(seed: number) {
   // Offset puffs form a broken silhouette instead of a solid rectangular raft.
   const broad = rand() > 0.5 ? -1 : 1
   const puff = (x: number, z: number, w: number, h: number, d: number) => {
-    block(x, 0.05, z, w, 0.73 * h, d, 0xd5e7fa)
-    block(x - 0.11, 0.1 * h, z + 0.08, w * 0.93, 0.83 * h, d * 0.93, 0xe8f4ff)
-    block(x - 0.05, 0.7 * h, z - 0.04, w * 0.76, 0.3 * h, d * 0.75, 0xf5faff)
+    block(x, -0.1 * h, z, w * 1.1, 0.7 * h, d * 1.1, 0xd5e7fa)
+    block(x - 0.11, 0.05 * h, z + 0.08, w, 0.95 * h, d, 0xe8f4ff)
+    block(x - 0.05, 0.45 * h, z - 0.04, w * 0.72, 0.62 * h, d * 0.72, 0xf5faff)
   }
   puff(0, 0, 3.15, 1.9 + rand(), 2.62)
   puff(-broad * 1.61, -0.32, 1.95, 1.28 + rand() * 0.6, 2)
@@ -57,7 +59,7 @@ export class Sky {
     this.group.add(this.flock)
     for (let i = 0; i < 18; i++) this.flock.setColorAt(i, new T.Color(i % 3 === 0 ? 0x404257 : 0xfff9dc))
   }
-  update(n: number, clock: number, zoom: number, camera: T.OrthographicCamera, center?: Point) {
+  update(n: number, clock: number, zoom: number, camera: T.Camera, center?: Point) {
     // Repeat the cloud and flight bands across the region as the camera moves.
     // Keep them in world space to preserve parallax when dragging or turning.
     // Fit a whole number of repeats around the equator so the clouds also

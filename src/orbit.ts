@@ -45,6 +45,8 @@ export class Orbit {
   private spacing = 0
   private angle = 0
   private enabled = false
+  /** While looking through a person's eyes, the canvas belongs to the first-person controls. */
+  suspend = false
   get active() {
     return this.enabled && this.path.orbital
   }
@@ -65,7 +67,7 @@ export class Orbit {
     canvas.addEventListener(
       'wheel',
       (ev) => {
-        if (!this.enabled) return
+        if (!this.enabled || this.suspend) return
         ev.preventDefault()
         const units = ev.deltaMode === 1 ? 16 : ev.deltaMode === 2 ? canvas.clientHeight : 1
         this.path.zoom(Math.exp(clamp(-ev.deltaY * units * 0.0023, -0.6, 0.6)), pointer(ev))
@@ -88,7 +90,7 @@ export class Orbit {
       this.angle = angle
     }
     canvas.addEventListener('pointerdown', (ev) => {
-      if (!this.enabled) return
+      if (!this.enabled || this.suspend) return
       canvas.setPointerCapture(ev.pointerId)
       this.start = pointer(ev)
       this.pointers.set(ev.pointerId, this.start)
@@ -97,7 +99,7 @@ export class Orbit {
     })
     canvas.addEventListener('pointermove', (ev) => {
       const old = this.pointers.get(ev.pointerId)
-      if (!this.enabled || !old) return
+      if (!this.enabled || this.suspend || !old) return
       const p = pointer(ev)
       this.pointers.set(ev.pointerId, p)
       if (this.pointers.size > 1) {
@@ -115,7 +117,14 @@ export class Orbit {
     canvas.addEventListener('lostpointercapture', (ev) => this.pointers.delete(ev.pointerId))
     canvas.addEventListener('pointercancel', () => this.pointers.clear())
     canvas.addEventListener('pointerup', (ev) => {
-      if (!this.pointers.delete(ev.pointerId) || this.moved || ev.button || !this.enabled) return
+      if (
+        !this.pointers.delete(ev.pointerId) ||
+        this.moved ||
+        ev.button ||
+        !this.enabled ||
+        this.suspend
+      )
+        return
       if (!this.active) return surfacePick(ev.clientX, ev.clientY)
       const p = this.pick(pointer(ev))
       onPick(p ? { point: p } : {})

@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { detailed } from './lod'
 import { RISE, clamp, tile, hash, wrap, type World, type Tile, type Point } from './model'
 import { localTemperature } from './sim'
 
@@ -50,25 +51,69 @@ class GroundBatch {
 
 const cube = new T.BoxGeometry(1, 1, 1)
 const daylight = new T.MeshLambertMaterial()
+/** Faceted leaves and stone catch the light plane by plane. */
+const facets = new T.MeshLambertMaterial({ flatShading: true })
 const earth = new T.MeshLambertMaterial({ vertexColors: true })
+const plantShapes = {
+  box: [cube, daylight],
+  leaf: [detailed(new T.IcosahedronGeometry(0.5, 1), new T.IcosahedronGeometry(0.5, 0), 1.7), facets],
+  stone: [new T.DodecahedronGeometry(0.5, 0), facets],
+  cone: [detailed(new T.ConeGeometry(0.5, 1, 7), new T.ConeGeometry(0.5, 1, 5), 1.7), facets],
+  trunk: [
+    detailed(new T.CylinderGeometry(0.36, 0.5, 1, 7), new T.CylinderGeometry(0.36, 0.5, 1, 4), 1.7),
+    daylight,
+  ],
+} as const
+type PlantShape = keyof typeof plantShapes
+const turn = new T.Euler(),
+  spin = new T.Quaternion(),
+  where = new T.Vector3(),
+  size = new T.Vector3()
+/** Plants and stones for one chunk, one instance buffer per shape. Positions give the base, not the centre. */
 class Blocks {
-  matrices: T.Matrix4[] = []
-  colors: T.Color[] = []
-  add(x: number, y: number, z: number, w: number, h: number, d: number, c: T.Color | number) {
-    this.matrices.push(new T.Matrix4().makeScale(w, h, d).setPosition(x, y + h * 0.5, z))
-    this.colors.push(typeof c === 'number' ? color(c) : c)
+  parts = new Map<PlantShape, { m: T.Matrix4[]; c: T.Color[] }>()
+  add(
+    x: number,
+    y: number,
+    z: number,
+    w: number,
+    h: number,
+    d: number,
+    c: T.Color | number,
+    shape: PlantShape = 'box',
+    rx = 0,
+    rz = 0,
+    ry = 0
+  ) {
+    let list = this.parts.get(shape)
+    if (!list) this.parts.set(shape, (list = { m: [], c: [] }))
+    const m = new T.Matrix4()
+    if (!rx && !rz && !ry) m.makeScale(w, h, d).setPosition(x, y + h * 0.5, z)
+    else
+      m.compose(where.set(x, y + h * 0.5, z), spin.setFromEuler(turn.set(rx, ry, rz)), size.set(w, h, d))
+    list.m.push(m)
+    list.c.push(typeof c === 'number' ? color(c) : c)
   }
   build() {
-    const m = new T.InstancedMesh(cube, daylight, this.colors.length)
-    for (let i = 0; i < m.count; i++) {
-      m.setMatrixAt(i, this.matrices[i])
-      m.setColorAt(i, this.colors[i])
+    const g = new T.Group()
+    for (const [shape, { m: matrices, c: colors }] of this.parts) {
+      const [geometry, material] = plantShapes[shape]
+      const m = new T.InstancedMesh(geometry, material, colors.length)
+      for (let i = 0; i < m.count; i++) {
+        m.setMatrixAt(i, matrices[i])
+        m.setColorAt(i, colors[i])
+      }
+      m.castShadow = m.receiveShadow = true
+      g.add(m)
     }
-    m.castShadow = m.receiveShadow = true
-    return m
+    return g
   }
 }
+const release = (g: T.Group) => {
+  for (const m of g.children) (m as T.InstancedMesh).dispose()
+}
 
+/** Broadleaf and conifer trees with rounded, faceted crowns. */
 function tree(
   b: Blocks,
   x: number,
@@ -81,74 +126,74 @@ function tree(
   rand: () => number,
   reduced: boolean
 ) {
-  b.add(x, y, z, 0.14 * s, 0.72 * s, 0.14 * s, 0x654033)
   const light = 0.78 + rand() * 0.44
-  if (reduced) {
-    const c = pine ? 0x216953 : autumn ? 0xe05f26 : 0x5e9e21
-    b.add(x, y + 0.37 * s, z, s, 0.74 * s, s, tint(c, light))
-    b.add(
-      x,
-      y + 1.11 * s,
-      z,
-      0.72 * s,
-      0.48 * s,
-      0.72 * s,
-      snow ? 0xe8faff : tint(pine ? 0x458644 : c, 1.1 * light)
-    )
-    if (pine) b.add(x, y + 1.58 * s, z, 0.36 * s, 0.42 * s, 0.36 * s, snow ? 0xffffff : 0x82a945)
-    return
-  }
+  const lean = (rand() - 0.5) * 0.12
   if (pine) {
     const base = rand() < 0.4 ? 0x17815a : 0x176752
     const leaf = tint(base, light)
-    for (let i = 0; i < 4; i++) {
-      const width = (1.03 - 0.205 * i) * s
-      const bottom = y + (0.4 + i * 0.35) * s
+    b.add(x, y, z, 0.16 * s, 0.7 * s, 0.16 * s, 0x5b3a2c, 'trunk')
+    const tiers = reduced ? 2 : 4
+    for (let i = 0; i < tiers; i++) {
+      const k = i / tiers
+      const width = (1.15 - 0.75 * k) * s
       const c = leaf
         .clone()
-        .lerp(color(0x92c148), 0.047 * i * i)
-        .multiplyScalar(0.68 + 0.107 * i)
-      b.add(x, bottom, z, width, 0.37 * s, width, c)
-      if (i < 3) {
-        b.add(x, bottom + 0.04 * s, z, width * 1.27, 0.24 * s, width * 0.56, c)
-        b.add(x, bottom + 0.04 * s, z, width * 0.56, 0.24 * s, width * 1.27, c)
-      }
-      if (snow) b.add(x, bottom + 0.3 * s, z, width * 0.98, 0.095 * s, width * 0.98, 0xecf8fa)
+        .lerp(color(0x92c148), 0.12 * i)
+        .multiplyScalar(0.72 + 0.1 * i)
+      b.add(x, y + (0.32 + k * 1.25) * s, z, width, (0.78 - 0.2 * k) * s, width, c, 'cone', lean, -lean)
+      if (snow)
+        b.add(x, y + (0.62 + k * 1.25) * s, z, width * 0.55, 0.3 * s, width * 0.55, 0xecf8fa, 'cone')
     }
-    b.add(x, y + 1.8 * s, z, 0.18 * s, 0.26 * s, 0.18 * s, snow ? 0xffffff : 0x80ac46)
-  } else {
-    const c = tint(
-      autumn ? (rand() < 0.5 ? 0xf4a025 : 0xe05f26) : rand() < 0.4 ? 0x8dbc29 : 0x51a638,
-      light
-    )
-    b.add(x, y + 0.56 * s, z, 1.05 * s, 0.86 * s, 0.98 * s, c.clone().multiplyScalar(0.67))
-    for (let i = 0; i < 4; i++) {
-      const f = 0.68 + rand() * 0.28
-      const d = i % 2 === 0 ? 1 : -1
+    return
+  }
+  const c = tint(
+    autumn ? (rand() < 0.5 ? 0xf4a025 : 0xe05f26) : rand() < 0.4 ? 0x8dbc29 : 0x51a638,
+    light
+  )
+  b.add(x, y, z, 0.17 * s, 0.75 * s, 0.17 * s, 0x6b4433, 'trunk', lean, -lean)
+  if (!reduced)
+    for (const side of [-1, 1])
       b.add(
-        x + d * s * 0.38,
-        y + f * s,
-        z + (i < 2 ? 1 : -1) * s * 0.28,
-        0.63 * s,
-        0.5 * s,
-        0.8 * s,
-        c.clone().multiplyScalar(f)
+        x + side * 0.12 * s,
+        y + 0.5 * s,
+        z,
+        0.06 * s,
+        0.4 * s,
+        0.06 * s,
+        0x6b4433,
+        'trunk',
+        0,
+        -side * 0.7
       )
-    }
+  b.add(x, y + 0.55 * s, z, 1.05 * s, 0.9 * s, 1 * s, c.clone().multiplyScalar(0.72), 'leaf')
+  if (reduced) return
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + rand(),
+      f = 0.75 + rand() * 0.3
     b.add(
-      x,
-      y + 1.25 * s,
-      z,
-      0.88 * s,
-      0.43 * s,
-      0.82 * s,
-      snow ? 0xedf5fa : c.clone().lerp(color(0xffe15a), 0.23)
+      x + Math.cos(a) * 0.32 * s,
+      y + (0.62 + rand() * 0.3) * s,
+      z + Math.sin(a) * 0.32 * s,
+      0.6 * s * f,
+      0.55 * s * f,
+      0.6 * s * f,
+      c.clone().multiplyScalar(0.8 + 0.25 * f),
+      'leaf'
     )
   }
+  b.add(
+    x,
+    y + 1.05 * s,
+    z,
+    0.7 * s,
+    0.55 * s,
+    0.68 * s,
+    snow ? 0xedf5fa : c.clone().lerp(color(0xffe15a), 0.2),
+    'leaf'
+  )
 }
 
-// Coastal, subtropical woodlands have tall narrow trunks and stepped fronds.
-// Keep one solid silhouette in the distance, adding leaflets only up close.
+// Coastal, subtropical woodlands: a leaning ringed trunk and a crown of drooping fronds.
 function palm(
   b: Blocks,
   x: number,
@@ -159,34 +204,47 @@ function palm(
   reduced: boolean
 ) {
   const height = s * (1.12 + rand() * 0.5)
-  const lift = y + height
-  const offset = rand() > 0.5 ? 0.09 : -0.09
-  b.add(x, y, z, s * 0.14, height * 0.57, s * 0.14, 0x8c5130)
-  b.add(x + offset, y + height * 0.55, z, s * 0.13, height * 0.47, s * 0.13, 0xa66c46)
-  b.add(x + offset, lift, z, 0.75 * s, 0.21 * s, 0.72 * s, 0x478536)
-  b.add(x + offset, lift + 0.17 * s, z, 0.5 * s, 0.17 * s, 0.41 * s, 0x9bc933)
-  for (const [dx, dz] of axes) {
-    const f = 0.4 * s
+  const lean = (rand() > 0.5 ? 1 : -1) * 0.12
+  const segments = reduced ? 1 : 3
+  for (let i = 0; i < segments; i++) {
+    const k = i / segments
     b.add(
-      x + offset + dx * f,
-      lift + 0.07 * s,
-      z + dz * f,
-      (0.28 + 0.4 * Math.abs(dx)) * s,
-      0.17 * s,
-      (0.28 + 0.4 * Math.abs(dz)) * s,
-      tint(0x72b429, 0.83 + rand() * 0.32)
+      x + lean * height * k,
+      y + height * k,
+      z,
+      s * (0.15 - 0.03 * k),
+      height / segments + 0.02,
+      s * (0.15 - 0.03 * k),
+      i % 2 ? 0xa66c46 : 0x8c5130,
+      'trunk',
+      0,
+      -lean
     )
-    if (!reduced)
-      b.add(
-        x + offset + dx * f * 1.75,
-        lift - 0.1 * s,
-        z + dz * f * 1.75,
-        0.2 * s,
-        0.2 * s,
-        0.2 * s,
-        0x3c982e
-      )
   }
+  const tx = x + lean * height,
+    top = y + height
+  b.add(tx, top - 0.05 * s, z, 0.22 * s, 0.2 * s, 0.22 * s, 0x5b8a2a, 'leaf')
+  const fronds = reduced ? 4 : 7
+  for (let i = 0; i < fronds; i++) {
+    const a = (i / fronds) * Math.PI * 2 + rand() * 0.4
+    const reach = 0.42 * s
+    b.add(
+      tx + Math.sin(a) * reach,
+      top - 0.12 * s,
+      z + Math.cos(a) * reach,
+      0.22 * s,
+      0.06 * s,
+      0.85 * s,
+      tint(0x72b429, 0.8 + rand() * 0.35),
+      'leaf',
+      0.35,
+      0,
+      a
+    )
+  }
+  if (!reduced)
+    for (const d of [-1, 1])
+      b.add(tx + d * 0.06 * s, top - 0.2 * s, z, 0.1 * s, 0.1 * s, 0.1 * s, 0x6b4a22, 'leaf')
 }
 
 function biomeSurface(t: Tile, r: number, snow: boolean) {
@@ -344,14 +402,30 @@ function patch(
         const s = rand() * (t.h > 6 ? 0.63 : 0.27) + 0.09
         b.add(
           x - 0.2,
-          y,
+          y - s * 0.12,
           z - 0.04,
           s,
-          s * 0.71,
+          s * 0.8,
           s * 0.93,
-          snow ? 0xd5ebf8 : t.biome === 'desert' ? 0xb6653c : t.h === 1 ? 0xc0946a : 0x8b8177
+          snow ? 0xd5ebf8 : t.biome === 'desert' ? 0xb6653c : t.h === 1 ? 0xc0946a : 0x8b8177,
+          'stone',
+          0,
+          0,
+          rand() * 3
         )
-        b.add(x + 0.18, y, z + 0.1, s * 0.63, s * 0.41, s * 0.71, snow ? 0xf9ffff : 0xae9981)
+        b.add(
+          x + 0.18,
+          y - s * 0.08,
+          z + 0.1,
+          s * 0.63,
+          s * 0.5,
+          s * 0.71,
+          snow ? 0xf9ffff : 0xae9981,
+          'stone',
+          0,
+          0,
+          rand() * 3
+        )
       } else if (!snow && t.h > 1 && t.moisture > 0.14 && rand() < 0.55) {
         const flower = rand() < (t.biome === 'steppe' ? 0.1 : 0.24)
         const bright = rand() < 0.6 ? 0xffd63f : rand() < 0.5 ? 0xf7664e : 0xfff6f2
@@ -362,12 +436,13 @@ function patch(
             u,
             y,
             v,
-            0.1,
-            rand() * 0.1 + 0.08,
-            0.1,
-            t.biome === 'steppe' ? 0xdca83e : t.biome === 'tundra' ? 0x879757 : 0x7dba37
+            0.05,
+            rand() * 0.16 + 0.12,
+            0.05,
+            t.biome === 'steppe' ? 0xdca83e : t.biome === 'tundra' ? 0x879757 : 0x7dba37,
+            'cone'
           )
-          if (flower) b.add(u, y + 0.15, v, 0.095, 0.08, 0.095, bright)
+          if (flower) b.add(u, y + 0.15, v, 0.09, 0.07, 0.09, bright, 'leaf')
         }
       }
     }
@@ -425,7 +500,7 @@ export class Terrain {
   private evict(id: number, p: Chunk) {
     this.group.remove(p.ground, p.plants)
     p.ground.geometry.dispose()
-    p.plants.dispose()
+    release(p.plants)
     this.chunks.delete(id)
   }
   update(

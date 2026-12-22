@@ -1703,3 +1703,125 @@ body:has(#news:not([hidden])) #orbitGuide {
   color: var(--light3);
   font-size: 12.5px;
 }
+
+/* Walking a body */
+#pilot {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 5;
+}
+#pilot-bar {
+  position: absolute;
+  left: 50%;
+  top: 150px;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  padding: 6px;
+  border: 1px solid var(--rule);
+  border-radius: 14px;
+  background: var(--glass);
+  box-shadow: var(--engrave), var(--lift);
+  pointer-events: auto;
+}
+#pilot-name {
+  padding: 0 8px 0 6px;
+  font-family: var(--serif);
+  font-size: 18px;
+  white-space: nowrap;
+}
+#pilot-bar button {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  padding: 7px 10px;
+  border: 1px solid var(--faint);
+  border-radius: 10px;
+  background: var(--well);
+  color: var(--light);
+  font: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+#pilot-bar button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+#pilot-hint {
+  position: absolute;
+  left: 50%;
+  bottom: 128px;
+  transform: translateX(-50%);
+  margin: 0;
+  padding: 6px 12px;
+  border-radius: 10px;
+  background: #0a0c13b3;
+  color: var(--light2);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+#pilot-cross {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 6px;
+  height: 6px;
+  margin: -3px 0 0 -3px;
+  border-radius: 50%;
+  background: #ffffffb3;
+  box-shadow: 0 0 0 1px #0006;
+  display: none;
+}
+#pilot.first #pilot-cross {
+  display: block;
+}
+#pilot-stick {
+  position: absolute;
+  left: 34px;
+  bottom: 150px;
+  width: 104px;
+  height: 104px;
+  border: 1px solid var(--rule);
+  border-radius: 50%;
+  background: #0a0c1366;
+  display: none;
+}
+#pilot-stick div {
+  position: absolute;
+  left: 32px;
+  top: 32px;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--beam);
+  opacity: 0.85;
+}
+@media (pointer: coarse) {
+  #pilot-stick {
+    display: block;
+  }
+  #pilot-hint {
+    white-space: normal;
+    max-width: 80vw;
+    text-align: center;
+  }
+}
+body.piloting #tools,
+body.piloting #news,
+body.piloting #labels,
+body.piloting #events,
+body.piloting #orbitGuide {
+  display: none;
+}
+@media (max-width: 700px) {
+  #pilot-bar {
+    top: 124px;
+    max-width: 96vw;
+    overflow-x: auto;
+  }
+  #pilot-bar button span {
+    display: none;
+  }
+}

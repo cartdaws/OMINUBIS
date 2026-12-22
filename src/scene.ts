@@ -1,4 +1,6 @@
 import * as T from 'three'
+import { zoomed } from './lod'
+import { standing } from './people'
 import CameraControls from 'camera-controls'
 import { clamp, wrap, RISE, tile, type Selection, type World, type Point } from './model'
 import { Terrain, type Overlay } from './terrain'
@@ -70,6 +72,77 @@ export class Scene {
   )
   readonly center: Point = { x: 0, z: 0 }
   level = 1
+  /** God's view, or a person's: through their eyes or over their shoulder. */
+  view: 'god' | 'first' | 'third' = 'god'
+  /** The body being steered: where it stands, which way it faces and where it looks. */
+  pilot?: {
+    id: number
+    x: number
+    z: number
+    heading: number
+    pitch: number
+    moved: number
+    scale: number
+  }
+  private eye = new T.PerspectiveCamera(72, 1, 0.04, 140)
+  /** The sky seen from the ground: deep overhead, pale at the horizon, with the sun's glow. */
+  private dome = new T.Mesh(
+    new T.SphereGeometry(110, 32, 16),
+    new T.ShaderMaterial({
+      side: T.BackSide,
+      depthWrite: false,
+      fog: false,
+      uniforms: {
+        top: { value: new T.Color(0x3f7fd0) },
+        horizon: { value: new T.Color(0xbfe2ee) },
+        glow: { value: new T.Color(0xfff1c8) },
+        sun: { value: new T.Vector3(0, 1, 0) },
+      },
+      vertexShader: `varying vec3 dir;
+        void main() {
+          dir = normalize(position);
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }`,
+      fragmentShader: `uniform vec3 top; uniform vec3 horizon; uniform vec3 glow; uniform vec3 sun;
+        varying vec3 dir;
+        void main() {
+          float up = max(dir.y, 0.0);
+          vec3 c = mix(horizon, top, pow(up, 0.55));
+          c = mix(c, horizon * 0.82, clamp(-dir.y * 3.0, 0.0, 1.0));
+          float s = max(dot(normalize(dir), normalize(sun)), 0.0);
+          c += glow * (pow(s, 900.0) * 1.6 + pow(s, 12.0) * 0.22);
+          gl_FragColor = vec4(c, 1.0);
+        }`,
+    })
+  )
+  private get lens(): T.Camera {
+    return this.piloting ? this.eye : this.camera
+  }
+  get piloting() {
+    return this.view !== 'god' && !!this.pilot
+  }
+  /** Ground height under a point, in world units, as a figure stands on it. */
+  surface(p: Point) {
+    return this.ground(p)
+  }
+  /** Where a person's figure stands on screen, and which way it faces. */
+  where(id: number) {
+    const p = this.props.where(id) as (Point & { angle?: number }) | undefined
+    return p && { x: p.x, z: p.z, angle: p.angle ?? 0 }
+  }
+  /** Leave a person's view and go back to looking down on the world near them. */
+  release() {
+    const at = this.pilot
+    this.view = 'god'
+    this.orbitView.suspend = false
+    this.controls.enabled = !this.w?.config.planet
+    if (at) this.focus(at, 3)
+  }
+  look(view: 'first' | 'third') {
+    this.view = view
+    this.orbitView.suspend = true
+    this.controls.enabled = false
+  }
   overlay: Overlay = 'none'
   quality: 'auto' | 'high' | 'low' = 'auto'
 
@@ -102,6 +175,10 @@ export class Scene {
       this.rain
     )
     this.scene.fog = new T.Fog(0xa3d5e4, 153, 240)
+    this.dome.visible = false
+    this.dome.renderOrder = -10
+    this.dome.frustumCulled = false
+    this.scene.add(this.dome)
     const controls = (this.controls = new CameraControls(this.camera, canvas))
     controls.mouseButtons.left = CameraControls.ACTION.SCREEN_PAN
     controls.mouseButtons.right = CameraControls.ACTION.ROTATE
@@ -154,7 +231,7 @@ export class Scene {
     const rect = this.canvas.getBoundingClientRect()
     this.ray.setFromCamera(
       new T.Vector2((2 * (x - rect.x)) / rect.width - 1, 1 - (2 * (y - rect.y)) / rect.height),
-      this.camera
+      this.lens
     )
     const pick = this.props.pick(this.ray)
     if (pick) {
@@ -172,7 +249,23 @@ export class Scene {
   private ground(p: Point) {
     return this.w ? Math.max(0, tile(this.w, p)?.h ?? 0) * RISE : 0
   }
+  /** Where feet rest: land, a bridge deck, or the water's surface. */
+  private standingHeight(p: Point) {
+    const t = this.w && tile(this.w, p)
+    return !t ? 0 : t.h > 0 ? t.h * RISE : t.bridge ? 0.23 : -0.2
+  }
   project(p: Point, height = 0) {
+    if (this.piloting) {
+      const n = this.w?.config.planet ? this.w.config.size : 0
+      const x = n ? p.x + n * Math.round((this.center.x - p.x) / n) : p.x
+      const q = new T.Vector3(x, this.ground(p) + height, p.z).project(this.eye)
+      const r = this.canvas.getBoundingClientRect()
+      return {
+        visible: q.z < 1 && Math.abs(q.x) < 1.1 && Math.abs(q.y) < 1.1,
+        x: ((q.x + 1) * r.width) / 2 + r.x,
+        y: ((1 - q.y) * r.height) / 2 + r.y,
+      }
+    }
     if (this.w?.config.planet) return this.orbitView.path.project(p, height)
     const n = this.w?.config.planet ? this.w.config.size : 0
     const x = n ? p.x + n * Math.round((this.center.x - p.x) / n) : p.x
@@ -224,6 +317,9 @@ export class Scene {
     const half = clamp(33.8 / aspect, 17.8, 32)
     Object.assign(this.camera, { left: -half * aspect, right: half * aspect, top: half, bottom: -half })
     this.camera.updateProjectionMatrix()
+    this.eye.aspect = aspect
+    this.eye.fov = aspect < 1 ? 82 : 72
+    this.eye.updateProjectionMatrix()
     this.sizeKey = key
   }
   private updateRain(w: World) {
@@ -266,7 +362,45 @@ export class Scene {
     this.orbitView.daytime = steady ? 0.5 : clockOf(w) / DAY
     const path = this.orbitView.path
     let changed: boolean
-    if (w.config.planet) {
+    const pilot = this.piloting ? this.pilot! : undefined
+    if (pilot) {
+      // A person's view: the eye stands where they stand. The world streams in around them.
+      this.center.x = pilot.x
+      this.center.z = pilot.z
+      this.level = 1.45
+      const g = this.standingHeight(pilot)
+      const dir = new T.Vector3(
+        Math.sin(pilot.heading) * Math.cos(pilot.pitch),
+        Math.sin(pilot.pitch),
+        Math.cos(pilot.heading) * Math.cos(pilot.pitch)
+      )
+      const head = g + 0.72 * pilot.scale
+      if (this.view === 'first') {
+        this.eye.position.set(pilot.x + dir.x * 0.06, head, pilot.z + dir.z * 0.06)
+        this.eye.lookAt(pilot.x + dir.x * 4, head + dir.y * 4, pilot.z + dir.z * 4)
+      } else {
+        // Come in closer rather than look through a wall or a hillside.
+        const open = standing(w)
+        let back = 0.4
+        while (back < 2.4) {
+          const q = {
+            x: pilot.x - Math.sin(pilot.heading) * (back + 0.3),
+            z: pilot.z - Math.cos(pilot.heading) * (back + 0.3),
+          }
+          if (!open(q) || this.standingHeight(q) > head + 0.4) break
+          back += 0.2
+        }
+        const up = (0.9 - pilot.pitch * 1.6) * (0.4 + (0.6 * back) / 2.4)
+        const cx = pilot.x - Math.sin(pilot.heading) * back,
+          cz = pilot.z - Math.cos(pilot.heading) * back
+        const floor = this.standingHeight({ x: cx, z: cz }) + 0.35
+        this.eye.position.set(cx, Math.max(floor, head + up), cz)
+        const ahead = 0.5 + back * 0.42
+        this.eye.lookAt(pilot.x + dir.x * ahead, head - 0.25 + dir.y * ahead, pilot.z + dir.z * ahead)
+      }
+      this.eye.updateMatrixWorld()
+      changed = true
+    } else if (w.config.planet) {
       path.resize(this.canvas.clientWidth, this.canvas.clientHeight, this.camera.top)
       changed = path.update(dt)
       Object.assign(this.center, path.center)
@@ -288,7 +422,7 @@ export class Scene {
       this.controls.smoothTime = dt > 0.15 ? 0.085 : 0.22
       changed = this.controls.update(dt)
     }
-    this.camera.updateMatrixWorld()
+    if (!pilot) this.camera.updateMatrixWorld()
     // Paused worlds do not spend GPU time re-drawing the same scene under panels.
     const key = paused
       ? [
@@ -310,7 +444,7 @@ export class Scene {
       : ''
     if (paused && !changed && this.frozenKey === key) return
     this.frozenKey = key
-    if (!w.config.planet) {
+    if (!w.config.planet && !pilot) {
       this.controls.getTarget(this.target, false)
       this.center.x = this.target.x
       this.center.z = this.target.z
@@ -361,16 +495,46 @@ export class Scene {
       w.config.planet ? path.azimuth : this.controls.azimuthAngle,
       this.light * (1 - 0.51 * darkness)
     )
-    this.sky.update(n, this.clock, this.level, this.camera, local)
+    // Near the ground the haze closes in, and the world beyond it need not be built.
+    const fog = this.scene.fog as T.Fog
+    fog.near = pilot ? 14 : 153
+    fog.far = pilot ? 44 : 240
+    this.dome.visible = !!pilot
+    if (pilot) {
+      const u = (this.dome.material as T.ShaderMaterial).uniforms
+      u.top.value.setHex(0x3f7fd0).lerp(new T.Color(0x050914), darkness)
+      u.horizon.value
+        .setHex(0xbfe2ee)
+        .lerp(new T.Color(0xffb487), clamp(1 - Math.abs(sunHeight - 0.15) * 3) * 0.55)
+        .lerp(new T.Color(0x16203a), darkness)
+        .lerp(new T.Color(0x9aa6b2), this.weather * 0.5)
+      u.glow.value.setHex(0xfff1c8).multiplyScalar(1 - darkness)
+      u.sun.value.copy(this.sun.position).sub(this.sun.target.position).normalize()
+      fog.color.copy(u.horizon.value)
+      this.dome.position.copy(this.eye.position)
+    } else fog.color.setHex(0xa3d5e4)
+    this.sky.update(n, this.clock, this.level, this.lens, local)
     this.terrain.update(
       w,
       this.overlay,
       this.quality === 'low' || this.level < 0.63,
-      local,
+      local ?? (pilot ? this.center : undefined),
       this.level,
-      this.camera
+      pilot ? undefined : this.camera
     )
     this.props.rate = this.rate
+    // Zoomed out, rounded shapes are a few pixels wide and their coarse versions look the same.
+    zoomed(pilot ? 9 : w.config.planet && this.surfaceMix < 0.5 ? 0 : this.level)
+    this.props.camera = this.lens
+    this.props.closeTo = pilot && { x: this.eye.position.x, z: this.eye.position.z }
+    this.props.hidden = pilot && this.view === 'first' ? pilot.id : undefined
+    this.props.steer = pilot && {
+      id: pilot.id,
+      x: pilot.x,
+      z: pilot.z,
+      angle: pilot.heading,
+      moved: pilot.moved,
+    }
     this.props.update(w, Math.min(dt, 0.12), paused, this.level, this.center, selection, darkness)
     this.updateRain(w)
     const glow = w.presence
@@ -399,7 +563,8 @@ export class Scene {
       const x = w.config.planet ? spot.x + n * Math.round((this.center.x - spot.x) / n) : spot.x
       this.ring.position.set(x, this.ground(spot) + 0.055, spot.z)
     }
-    this.render.render(this.scene, this.camera)
-    if (this.inOrbit) this.orbitView.render(w, this.render, this.clock, this.overlay, this.nightCycle)
+    this.render.render(this.scene, this.lens)
+    if (this.inOrbit && !pilot)
+      this.orbitView.render(w, this.render, this.clock, this.overlay, this.nightCycle)
   }
 }

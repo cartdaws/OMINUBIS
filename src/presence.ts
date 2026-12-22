@@ -23,7 +23,11 @@ import { POPULATION_LIMIT, landing, make, occupied } from './people'
 
 export type Presence = Point & { day: number; seen: Record<number, number> }
 type Order =
-  { kind: 'go'; path: Point[]; goal: Point } | { kind: 'work'; job: string } | { kind: 'rest' }
+  | { kind: 'go'; path: Point[]; goal: Point }
+  | { kind: 'work'; job: string }
+  | { kind: 'rest' }
+  /** The player walks this body directly and it goes nowhere on its own. */
+  | { kind: 'held' }
 export type Avatar = {
   person: number
   day: number
@@ -347,6 +351,47 @@ export const presencePowers: Power[] = [
       }
     )
   ),
+  {
+    ...mortal(
+      'Take control of this body',
+      ['Take control', 'Control this body', 'Control my body'],
+      'world',
+      ({ w }) => (w.avatar!.order?.kind === 'held' ? 'You already steer this body.' : undefined),
+      ({ w }, body) => {
+        w.avatar!.order = { kind: 'held' }
+        delete body.target
+        delete body.path
+        body.action = 'Exploring'
+      }
+    ),
+    quiet: true,
+  },
+  {
+    // Where the player walked the body, written into the world at midnight and before any act.
+    ...mortal(
+      'Step here',
+      ['Stand here'],
+      'land',
+      ({ w, point }, body) =>
+        w.avatar!.order?.kind !== 'held'
+          ? 'Take control of this body first.'
+          : !landing(w, point) || occupied(w, point)
+            ? 'There is no room to stand there.'
+            : gridDistance(w, body, point) > 8
+              ? 'That is too far to step to. Walk there instead.'
+              : gridDistance(w, body, point) < 0.01
+                ? 'You are already standing there.'
+                : undefined,
+      ({ w, point }, body) => {
+        body.x = point.x
+        body.z = point.z
+        delete body.target
+        delete body.path
+        settle(w, body)
+      }
+    ),
+    quiet: true,
+  },
   mortal(
     'Rest this body',
     ['Rest'],

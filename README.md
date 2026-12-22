@@ -63,6 +63,7 @@ No rule says how people should react. Use several seeds, since a single history 
 1. Open **Faith**. Type **Proclaim: Share the harvest under the quiet stars**. Return to the panel to see who remembers it and what each listener thought it meant. Plain words are understood alike. Vague words are filled in by what each person lacks.
 2. Advance some years and open a faith. Its doctrine is shown beside what its followers believe. Leaders reinterpret it, and congregations that drift too far divide.
 3. Select a town and type **Walk among them as Ilya Stone**. You get an ordinary body that tires, hungers, ages and can die. Select land and use **Walk here**, or type **Say: Learn to live in peace** to speak to those within earshot. Wonders raise suspicion about who you are.
+4. In the avatar panel choose **Walk in first person** to steer the body yourself. Use W A S D to walk and Shift to run. Click the scene, then move the mouse to look around. F meets the person in front of you, V switches between first person and an over-the-shoulder view, and Esc lets go. On a phone, drag the left thumb pad to walk and drag anywhere else to look. Houses, cliffs and open water block you, and a tired body slows down. Where you walk is written into the world every few tiles and at midnight. These records are quiet **Step here** acts in the timeline, so replays and branches put the body where you walked it.
 4. **Manifest here** shows a visible presence that only people nearby witness. **Withdraw my presence** ends it.
 
 ### Give a decree a place, a people or an end

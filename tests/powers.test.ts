@@ -70,12 +70,13 @@ function stage(w: World, phrase: string): Selection[] {
     'Unite the faiths': ['Stir a schism'],
     'Remove the roads here': ['Build a road here'],
     'Live as they do': ['Walk among them', 'Work as a farmer'],
+    'Step here': ['Walk among them', 'Take control of this body'],
   }
   const steam = [...requires['Reveal steam power'], 'Reveal steam power']
   requires['Reveal mechanized farming'] = steam
   requires['Reveal electricity'] = [...steam, 'Invent writing', 'Reveal chemistry']
   const embodied =
-    /^(?:Walk here|Work as|Rest this|Live as|Lay hands|Multiply|Reveal who|Leave this body|Ascend)/.test(
+    /^(?:Walk here|Take control|Step here|Work as|Rest this|Live as|Lay hands|Multiply|Reveal who|Leave this body|Ascend)/.test(
       phrase
     )
   if (embodied) requires[phrase] ??= ['Walk among them']
@@ -191,7 +192,9 @@ for (const [domain, list] of Object.entries(domains()))
       assert.ok(p.risks && p.systems.length)
       const before = structuredClone(w)
       enact(w, p)
-      assert.equal(w.events[0].kind, 'divine', power.phrase)
+      // A quiet act of a mortal body is not announced.
+      if (power.quiet) assert.deepEqual(w.events[0], before.events[0], power.phrase)
+      else assert.equal(w.events[0].kind, 'divine', power.phrase)
       // Compare everything except the announcement and what witnesses felt about it.
       const essence = ({ tiles, ...x }: World) => ({
         ...x,

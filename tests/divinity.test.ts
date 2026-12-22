@@ -582,3 +582,37 @@ test('founders can join a species that already exists, and only then', () => {
   enact(w, plan(w, 'Spawn 3 people', { village: w.villages[0].id }))
   assert.equal(w.people.filter((q) => q.species === 1).length, 10)
 })
+
+test('a body the player steers goes where it is walked, quietly, and replays exactly', () => {
+  const w = copy()
+  command(w, 'Walk among them as Ilya Stone', { village: w.villages[0].id })
+  assert.match(refuse(w, 'Step here', { point: embodied(w)! }), /Take control/)
+  const chronicle = () => JSON.stringify(w.events[0])
+  command(w, 'Take control of this body')
+  refuse(w, 'Take control')
+  const body = embodied(w)!
+  const spot = w.tiles.find(
+    (t) =>
+      t.h > 0 && Math.abs(worldDistance(w, t, body) - 3) < 1 && !plan(w, 'Step here', { point: t }).error
+  )!
+  assert.ok(spot)
+  const memories = w.people.map((p) => p.memories[0])
+  const before = chronicle()
+  command(w, 'Step here', { point: spot })
+  assert.deepEqual([body.x, body.z], [spot.x, spot.z])
+  // Walking is not a miracle: nobody remembers it and the chronicle says nothing.
+  assert.deepEqual(
+    w.people.map((p) => p.memories[0]),
+    memories
+  )
+  assert.equal(chronicle(), before)
+  const twin = saved(w)
+  advance(w, 2)
+  advance(twin, 2)
+  assert.deepEqual(saved(w), saved(twin))
+  // Held, the body stays where it was put and grows tired like anyone.
+  assert.equal(embodied(w)!.action, 'Exploring')
+  assert.deepEqual([embodied(w)!.x, embodied(w)!.z], [spot.x, spot.z])
+  command(w, 'Live as they do')
+  assert.equal(w.avatar!.order, undefined)
+})

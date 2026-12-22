@@ -1225,6 +1225,7 @@ export function enact(w: World, plan: Plan, strict = true): void {
     }
     if (before) lapse(w, op, plan.title, before)
     const { person, village, point } = ctx
+    if (power.quiet) return
     // Personal powers write their own memories. Others are seen by those they touch.
     if (power.scope !== 'person')
       for (const p of w.people) {
