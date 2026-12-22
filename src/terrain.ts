@@ -108,6 +108,7 @@ function tree(
   s: number,
   snow: boolean,
   autumn: boolean,
+  spring: boolean,
   pine: boolean,
   rand: () => number,
   reduced: boolean
@@ -116,7 +117,7 @@ function tree(
   // Among the broadleaves stand birches and, now and then, a tree in blossom.
   const kind = pine || snow ? 0 : rand()
   const birch = kind > 0.8 && kind < 0.965,
-    blossom = kind >= 0.965
+    blossom = spring && kind >= 0.95
   b.add(x, y, z, 0.15 * s, 0.72 * s, 0.15 * s, birch ? 0xe9e2d2 : 0x654033)
   if (birch && !reduced)
     for (let i = 0; i < 3; i++)
@@ -471,6 +472,8 @@ function patch(
           0.53 + t.trees * 0.21 + rand() * 0.36,
           snow,
           autumn && t.biome !== 'tropic',
+          // The south has its spring while the north has its autumn.
+          season === (w.config.planet && z >= n / 4 ? 2 : 0),
           t.biome === 'tundra' || (t.biome !== 'tropic' && (t.h > 4 || rand() > 0.3)),
           rand,
           reduced

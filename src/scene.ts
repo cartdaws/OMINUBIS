@@ -311,6 +311,32 @@ export class Scene {
     }
     this.rain.instanceMatrix.needsUpdate = true
   }
+  private warmed?: World
+  /** While the globe is on screen, build the first town and compile its shaders, so landing never stalls. */
+  private warm(w: World) {
+    if (this.warmed === w || !w.villages.length) return
+    this.warmed = w
+    const at = { x: w.villages[0].x, z: w.villages[0].z },
+      camera = this.camera
+    camera.zoom = 1.7
+    camera.rotation.set(-Math.PI / 2, 0, 0, 'YXZ')
+    camera.position.set(at.x, 142, at.z)
+    camera.updateProjectionMatrix()
+    camera.updateMatrixWorld()
+    this.sea.update(w, this.clock, 0, 1)
+    this.terrain.update(w, this.overlay, this.quality === 'low', at, 1.7, camera)
+    this.props.camera = camera
+    this.props.update(w, 0, true, 1.7, at)
+    // Lamps and fireflies are hidden by day, but night should not stall either.
+    const hidden: T.Object3D[] = []
+    this.scene.traverse((o) => {
+      if (!o.visible && o !== this.dome.mesh) hidden.push(o)
+    })
+    for (const o of hidden) o.visible = true
+    const ready = this.render.compileAsync(this.scene, camera)
+    for (const o of hidden) o.visible = false
+    ready.catch(() => {})
+  }
   update(w: World, dt: number, paused: boolean, selection?: Selection) {
     this.resize()
     const n = w.config.size
@@ -378,6 +404,7 @@ export class Scene {
       this.level = path.level
       if (!path.detail) {
         this.frozenKey = ''
+        this.warm(w)
         this.orbitView.render(w, this.render, this.clock, this.overlay, this.nightCycle)
         return
       }
@@ -444,10 +471,10 @@ export class Scene {
     this.ambient.intensity = 1.82 * this.light * (1 - 0.31 * darkness)
     this.sun.color
       .setHex(0xffefcf)
-      .lerp(new T.Color(0xffaa6a), clamp(1.1 - Math.abs(sunHeight - 0.22) * 2.4))
+      .lerp(new T.Color(0xffb679), clamp(1 - Math.abs(sunHeight - 0.12) * 3.4))
       .lerp(new T.Color(0x84abff), darkness)
     // Low sun turns the whole land golden, then rose, before the blue of night.
-    const golden = clamp(1 - Math.abs(sunHeight - 0.16) * 3.6)
+    const golden = clamp(1 - Math.abs(sunHeight - 0.09) * 5.2)
     this.sun.color.lerp(new T.Color(0xff8a3c), golden * 0.55)
     this.sun.intensity *= 1 + 0.25 * golden
     this.ambient.color

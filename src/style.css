@@ -774,6 +774,14 @@ svg {
 .drawer #camera {
   display: none;
 }
+/* With room to spare, the view buttons stand beside an open panel, clear of the command bar. */
+@media (min-width: 1000px) and (min-height: 640px) {
+  .drawer:not(.piloting) #camera {
+    display: grid;
+    right: calc(var(--edge) + 374px);
+    bottom: 152px;
+  }
+}
 header {
   position: sticky;
   top: 0;

@@ -184,7 +184,7 @@ export const globeMaterial = () =>
      float wave=sin(sparkle*80.+time*1.1);
      ink+=spec*vec3(.12,.27,.34)+step(.966,sparkle)*max(.0,wave)*(.2+spec*.7);
    }
-   vec3 light=mix(vec3(.17,.22,.38),vec3(.38,.49,.64),smoothstep(-.45,.12,day))+vec3(.77,.64,.45)*smoothstep(-.32,1.,day);
+   vec3 light=mix(vec3(.21,.27,.44),vec3(.38,.49,.64),smoothstep(-.45,.12,day))+vec3(.77,.64,.45)*smoothstep(-.32,1.,day);
    vec3 col=ink*light;
    col=mix(col,vec3(.06,.12,.31),.25*(1.-smoothstep(-.35,.27,day)));
    col=mix(col,vec3(.31,.73,1.),rim*.73);

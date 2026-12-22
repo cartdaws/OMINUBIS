@@ -178,6 +178,8 @@ type Walker = {
   leg?: number
   ox?: number
   oz?: number
+  /** The half-tile of ground claimed for this errand, so others stand elsewhere. */
+  spot?: string
   asleep?: boolean
 }
 /** Walking pace in tiles per game second. A figure is about 1.7 m tall, so a tile is about 2.4 m. */
@@ -323,10 +325,12 @@ class Architecture {
     }
   }
   /** Sand and coral under and around a submerged town, seen through clear water. */
-  floor(w: World, cells: Map<number, number>) {
+  floor(w: World, cells: Map<number, { x: number; far: number }>) {
     const b = this.b,
       n = w.config.size
-    for (const [key, x] of cells) {
+    for (const [key, { x, far }] of cells) {
+      // Sand sinks into the blue away from the buildings, so the clearing has no edge.
+      const deep = clamp((far - 2.2) / 3.2)
       const z = Math.floor(key / n)
       this.seed = (key + 11) * 7919
       const y = BED - 0.12 * this.random()
@@ -338,8 +342,11 @@ class Architecture {
         1,
         0.4,
         1,
-        [0xe6d3a0, 0xdcc48d, 0xf0dfb2, 0xd0bd92][Math.floor(this.random() * 4)]
+        new T.Color([0xe6d3a0, 0xdcc48d, 0xf0dfb2, 0xd0bd92][Math.floor(this.random() * 4)])
+          .lerp(new T.Color(0x0c4a72), deep)
+          .getHex()
       )
+      if (deep > 0.4) continue
       const r = this.random()
       const dx = this.random() * 0.6 - 0.3,
         dz = this.random() * 0.6 - 0.3
@@ -921,6 +928,56 @@ export class Props {
   private tick = -1
   private flicker = 0
   private lod = 1
+  /** Who stands where. A claim holds only while its owner still means to be there. */
+  private claims = new Map<string, number>()
+  private crowds = new Map<number, number>()
+  /**
+   * Find an errand for someone: open ground that is not taken. Each errand leads on from the
+   * last, along a clear line, and stays within a leash of the spot the simulation gave them.
+   * The leash is longer in larger towns, so a crowd fills the streets and not one square.
+   */
+  private errand(w: World, p: Person, pose: Walker, leg: number, reach: number, fresh: boolean) {
+    const id = p.id,
+      ax = pose.ax!,
+      az = pose.az!
+    const here = height(w, { x: ax, z: az })
+    const company = p.action === 'Praying' || p.action === 'Talking' ? 0.6 : 1
+    const leash = Math.max(
+      reach,
+      company * Math.min(9, 0.62 * Math.sqrt(this.crowds.get(p.village) ?? 0))
+    )
+    const from = fresh || !this.open(pose) ? undefined : { x: pose.x, z: pose.z }
+    for (let i = 0; i < 18; i++) {
+      const angle = mix(id * 31 + i, leg) * tau,
+        u = mix(leg + i * 17, id)
+      const r = from ? 0.5 + u * (reach + 1.2) : leash * Math.sqrt(u)
+      const q = { x: (from?.x ?? ax) + Math.sin(angle) * r, z: (from?.z ?? az) + Math.cos(angle) * r }
+      if (Math.hypot(q.x - ax, q.z - az) > leash + 0.5) continue
+      const key = Math.round(q.x * 1.6) + '/' + Math.round(q.z * 1.6)
+      const holder = this.claims.get(key)
+      if (holder !== undefined && holder !== id && this.poses.get(holder)?.spot === key) continue
+      const there = height(w, q)
+      // Only to open ground near the same level, never into the sea or through a house.
+      if (!this.open(q) || Math.abs(there - here) >= 1.1 || (there <= 0 && here > 0)) continue
+      let clear = true
+      if (from) {
+        const steps = Math.ceil(r / 0.35)
+        for (let k = 1; k < steps && clear; k++) {
+          const at = {
+            x: from.x + ((q.x - from.x) * k) / steps,
+            z: from.z + ((q.z - from.z) * k) / steps,
+          }
+          clear = this.open(at) && (height(w, at) > 0 || here <= 0)
+        }
+      }
+      if (!clear) continue
+      this.claims.set(key, id)
+      pose.spot = key
+      pose.ox = q.x - ax
+      pose.oz = q.z - az
+      return
+    }
+  }
   /** People with a bed under a roof tonight. They sleep out of sight. */
   private housed = new Set<number>()
   private bedtime = ''
@@ -929,8 +986,10 @@ export class Props {
     if (this.bedtime === key) return
     this.bedtime = key
     this.housed.clear()
+    this.crowds.clear()
     const left = new Map(w.villages.map((v) => [v.id, housing(v, w.buildings)]))
     for (const p of w.people) {
+      this.crowds.set(p.village, (this.crowds.get(p.village) ?? 0) + 1)
       const n = left.get(p.village) ?? 0
       if (n < 1) continue
       this.housed.add(p.id)
@@ -1125,6 +1184,7 @@ export class Props {
         pose.z = pose.az = p.z
         trail.length = 0
         d = 0
+        pose.leg = undefined
       } else {
         // A day's distance takes about a day. Lagging further behind only makes the anchor quicker.
         let budget = (game * Math.max(d, 0.3)) / DAY
@@ -1150,25 +1210,32 @@ export class Props {
       pose.asleep =
         p.action === 'Sleeping' || (night && !w.noSleep && !p.noSleep && this.rate < DAY && !p.frozen)
       // Errands change every few game seconds at real time, and every second or so when time runs fast.
-      const reach = pose.asleep || this.rate >= DAY ? 0 : (roam[p.action] ?? 1.5)
+      // Those with a bed go home to it. The rest lie down where they are.
+      const rough = pose.asleep && !this.housed.has(id)
+      const reach = pose.asleep && !rough ? 0 : (roam[p.action] ?? 1.5)
+      const fast = this.rate >= DAY
       if (reach) {
-        const span = Math.max(12 + (id % 7) * 4, this.rate * 0.9)
+        const span = Math.max(12 + (id % 7) * 4, this.rate * (fast ? 4 : 0.9))
         const now = w.day * DAY + clock + mix(id, 7) * span
         const leg = Math.floor(now / span)
-        if (leg !== pose.leg) {
+        if (leg !== pose.leg && !(rough && pose.leg !== undefined)) {
+          // Someone just come into view is already about their business.
+          const fresh = pose.leg === undefined
           pose.leg = leg
-          const a = mix(id, leg) * Math.PI * 2,
-            r = reach * (0.3 + 0.7 * mix(leg, id))
-          const q = { x: pose.ax + Math.sin(a) * r, z: pose.az + Math.cos(a) * r }
-          const here = height(w, { x: pose.ax, z: pose.az }),
-            there = height(w, q)
-          // Only to open ground on the same level, never into a house or the sea.
-          if (this.open(q) && Math.abs(there - here) < 1.1 && (there > 0 || here <= 0)) {
-            pose.ox = q.x - pose.ax
-            pose.oz = q.z - pose.az
-          } else if (mix(leg, 3) < 0.5) pose.ox = pose.oz = 0
+          this.errand(w, p, pose, leg, reach, fresh)
+          if (fresh) {
+            pose.x = pose.ax + (pose.ox ?? 0)
+            pose.z = pose.az + (pose.oz ?? 0)
+          }
         }
+        // When days fly by, the ground may change under an errand before it is done.
+        if (fast && !this.open({ x: pose.ax + (pose.ox ?? 0), z: pose.az + (pose.oz ?? 0) }))
+          pose.ox = pose.oz = 0
       } else pose.ox = pose.oz = 0
+      if (rough) {
+        pose.ox = pose.x - pose.ax
+        pose.oz = pose.z - pose.az
+      }
       const gx = pose.ax + (pose.ox ?? 0),
         gz = pose.az + (pose.oz ?? 0)
       const dx = gx - pose.x,
@@ -1307,6 +1374,7 @@ export class Props {
     if (reset) {
       this.world = w
       this.poses.clear()
+      this.claims.clear()
       this.times.clear()
     }
     this.lod = level
@@ -1340,19 +1408,24 @@ export class Props {
       this.town.roads(w, project)
       this.projected.clear()
       this.shallows.clear()
+      const beds = new Map<number, { x: number; far: number }>()
       for (const structure of w.buildings) {
         const x = project(structure)
         if (x === undefined) continue
         if (seabed(tile(w, structure)))
-          for (let dz = -near; dz <= near; dz++)
-            for (let dx = -near; dx <= near; dx++) {
+          for (let dz = -6; dz <= 6; dz++)
+            for (let dx = -6; dx <= 6; dx++) {
               const t = tile(w, { x: structure.x + dx, z: structure.z + dz })
-              if (seabed(t)) this.shallows.set(t!.z * w.config.size + t!.x, x + dx)
+              if (!seabed(t)) continue
+              const cell = t!.z * w.config.size + t!.x
+              if (Math.max(Math.abs(dx), Math.abs(dz)) <= near) this.shallows.set(cell, x + dx)
+              const far = Math.min(Math.hypot(dx, dz), beds.get(cell)?.far ?? Infinity)
+              beds.set(cell, { x: x + dx, far })
             }
         this.projected.set(structure.id, x)
         this.town.build(w, structure, x)
       }
-      this.town.floor(w, this.shallows)
+      this.town.floor(w, beds)
       this.houses.finish()
       this.lamps.finish()
       this.pools.finish()
@@ -1392,6 +1465,7 @@ export class Props {
     if (this.tick !== w.day && this.poses.size > w.people.length * 1.16) {
       const ids = new Set(w.people.map((p) => p.id))
       for (const id of this.poses.keys()) if (!ids.has(id)) this.poses.delete(id)
+      for (const [key, id] of this.claims) if (this.poses.get(id)?.spot !== key) this.claims.delete(key)
     }
     const cull = this.camera && (n || w.people.length > 160)
     if (cull) {

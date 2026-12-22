@@ -113,6 +113,8 @@ Version 0.5.0 completes this milestone. Version 0.5.1 returns to the cube models
 
 Version 0.5.2 improves the look in ten rounds while keeping every model a cube. Faces wear square pixels, turf hangs over soil, and corners are shaded. Grass, flowers, reeds, mushrooms, cacti, birches and blossom trees grow where the climate allows. Lanterns and doorways light the streets at night, and people with a bed go indoors to sleep. Trades have their own clothes. Clouds drop moving shadows, dusk turns golden, and towns glow on the dark side of the globe.
 
+Version 0.5.3 comes from a long playtest before Milestone 6. Landing on a town no longer freezes, scrolling works over town labels, and the view buttons stay beside an open panel. People keep out of one another's way and use the whole town. Blossom waits for spring, the opening morning is clearer, and seabeds fade into deep water.
+
 ### 6. The Living Universe
 
 - Use spatially partitioned regions and population cohorts, preserving observed individuals and households across transitions. Move routine ticks and preview workloads to workers with incremental state transfer. Benchmark each scale before expanding.

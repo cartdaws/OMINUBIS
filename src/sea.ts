@@ -46,7 +46,7 @@ function windows(w: World) {
           z = b.z + dz + 20
         if (z < 0 || z >= rows) continue
         const i = z * n + x
-        d[i] = Math.max(d[i], 255 * Math.min(1, Math.max(0, 1.75 - Math.hypot(dx, dz) / 2.6)))
+        d[i] = Math.max(d[i], 255 * Math.min(1, Math.max(0, (3.3 - Math.hypot(dx, dz)) / 1.5)))
       }
   const tex = new T.DataTexture(d, n, rows, T.RedFormat)
   tex.minFilter = tex.magFilter = T.LinearFilter

@@ -58,7 +58,7 @@ import { YEAR } from './model'
 import { domainOf, lookup } from './powers'
 
 /** Bump this to show the note about new features once more. */
-const edition = '0.5.2'
+const edition = '0.5.3'
 let w = createWorld(defaults),
   /** Game seconds per real second. One is real time. */
   speed = 1,
@@ -258,6 +258,15 @@ function replace(next: World, reset = true) {
   resetLabels()
   refresh()
 }
+// Labels float over the world. Scrolling on one still zooms the world beneath it.
+$('#labels').addEventListener(
+  'wheel',
+  (ev) => {
+    ev.preventDefault()
+    $('#scene').dispatchEvent(new WheelEvent('wheel', ev))
+  },
+  { passive: false }
+)
 function resetLabels() {
   $('#labels').innerHTML =
     w.villages
@@ -491,7 +500,7 @@ function show(name: string) {
  <h3>How to play</h3><p>Drag to turn the planet. Select a settlement to visit, or double-click the globe to land. Use G to return to orbit. Scroll or pinch to zoom. Right-drag or rotate with two fingers to orbit. Select land, a building or a person to inspect it.</p>
  <p>Space pauses time. Keys 1 to 5 run one second, minute, hour, day or week each second. Q and E to orbit, / for commands and Esc to close. Tap the date to travel through time.</p>
  <p>Commands use a local vocabulary. Choose Powers to browse every domain. You can name a place or person, as in “Open a school in Eldenwood”. Save branches from the world name menu.</p>
- ${btn('worlds', 'Worlds & saves', 'Save', 'line')}<small>OMINUBIS · Eternity 0.5.2</small>`,
+ ${btn('worlds', 'Worlds & saves', 'Save', 'line')}<small>OMINUBIS · Eternity 0.5.3</small>`,
         true
       )
       break
