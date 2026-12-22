@@ -37,6 +37,8 @@ function cloud(seed: number) {
 const wings = new T.MeshLambertMaterial({ side: T.DoubleSide })
 export class Sky {
   group = new T.Group()
+  /** Seen from the ground, clouds belong to the dome. These are for looking down on. */
+  grounded = false
   private banks = [
     [-27, -11],
     [28, -9],
@@ -88,7 +90,7 @@ export class Sky {
           )
         : 1
       const s = fade * f * clamp(2.15 - zoom) * (0.89 + Math.cos(i * 3.7) * 0.31)
-      mesh.visible = s > 0.09
+      mesh.visible = s > 0.09 && !this.grounded
       mesh.scale.set(s, s * 0.96, s * 0.98)
     })
     for (let i = 0; i < 6; i++) {

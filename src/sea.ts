@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { seabed } from './biology'
 import { tile, type World } from './model'
+import { breeze, cloudShade, overcast } from './pixels'
 
 // A sub-tile distance field gives foam that wraps sandbars and follows coast edits.
 // A pair of chamfer passes is linear in the map area, irrespective of shoreline length.
@@ -73,6 +74,10 @@ uniform float circumference;
 uniform float time;
 uniform float sun;
 uniform vec2 dir;
+uniform float grounded;
+uniform vec3 haze;
+uniform vec3 zenith;
+${cloudShade}
 float random(vec2 p){
     vec3 p3=fract(vec3(p.xyx)*.1031);
     p3+=dot(p3,p3.yzx+33.33);
@@ -88,7 +93,8 @@ void main(){
     vec2 address=p+20.5;
     if(circumference>0.) address.x=mod(p.x+.5,circumference)+20.;
     float d=texture2D(shore,address/span).r*21.25;
-    vec2 uv=vec2(dot(world,vec2(dir.y,-dir.x)),dot(world,dir));
+    // Ripples are made of the same square pixels as the shore.
+    vec2 uv=vec2(dot(p,vec2(dir.y,-dir.x)),dot(p,dir));
     float m=noise(p*.61) + .32*noise(p*2.7);
     float depth=d+.8*(m-.5)+2.4*noise(p*.21)*smoothstep(1.,8.,d);
     vec3 sand=vec3(.59,.95,.81);
@@ -106,15 +112,27 @@ void main(){
     }
     water+=vec3(.017,.066,.065)*(m+noise(p*.142)-1.2);
     float foam=d+.12*sin(3.0*m+time*1.52)+.13*sin(dot(p,vec2(.7,1.2))+time);
-    float crest=1.-smoothstep(.16,.29,foam);
+    float crest=1.-smoothstep(mix(.16,.05,grounded),mix(.29,.13,grounded),foam);
     crest+=.42*(1.-smoothstep(.045,.11,abs(foam-.81)))*step(.49,m);
     vec2 q=vec2(uv.x*1.22-.11*time,uv.y*4.7+sin(.22*uv.x+time)*.38+.32*time);
     float ripple=noise(q);
     float light=smoothstep(.71,.86,ripple)*(.09+.17*m);
     light+=.7*smoothstep(.926,.987,ripple);
     water=mix(water,vec3(.91,1.,.98),clamp(crest+light,0.,1.));
+    water*=mix(1.,sunlit(world),.8);
+    float gain=sun;
+    if(grounded>.5){
+      // From the shore, water mirrors the sky the more it is seen edge on, and fades into the haze.
+      vec3 away=vec3(world.x-cameraPosition.x,-cameraPosition.y,world.y-cameraPosition.z);
+      float far=length(away),edge=1.-min(1.,cameraPosition.y/max(far,.001));
+      float tilt=noise(p*2.1+vec2(time*.5,-time*.35))-.5;
+      float mirror=clamp(pow(edge,3.)*.62+tilt*.22*edge,0.,.78);
+      water=mix(water*sun,mix(haze,zenith,.35+tilt*.5),mirror);
+      water=mix(water,haze,smoothstep(26.,95.,far));
+      gain=1.;
+    }
     float clear=clarity>0.?texture2D(windows,address/span).r*smoothstep(.2,1.1,d):0.;
-    gl_FragColor=vec4(water*sun,1.-.74*clear);
+    gl_FragColor=vec4(water*gain,1.-.74*clear);
 }
 `
 export class Sea {
@@ -127,6 +145,18 @@ export class Sea {
     time: { value: 0 },
     dir: { value: new T.Vector2() },
     sun: { value: 1 },
+    breeze,
+    overcast,
+    grounded: { value: 0 },
+    haze: { value: new T.Color() },
+    zenith: { value: new T.Color() },
+  }
+  /** Seen by someone standing at the shore, with the sky's colours to mirror. */
+  shoreView(sky?: { haze: T.Color; zenith: T.Color }) {
+    this.uniforms.grounded.value = sky ? 1 : 0
+    if (!sky) return
+    this.uniforms.haze.value.copy(sky.haze).convertLinearToSRGB()
+    this.uniforms.zenith.value.copy(sky.zenith).convertLinearToSRGB()
   }
   mesh = new T.Mesh(
     new T.PlaneGeometry(950, 950).rotateX(-Math.PI / 2),

@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { clamp, type World, type Point, type Selection } from './model'
 import { relation } from './politics'
-import { makeSurface, normal, recolor, globeMaterial, starField, clouds } from './globeArt'
+import { makeSurface, normal, recolor, globeMaterial, starField, cityLights, clouds } from './globeArt'
 import type { Overlay } from './terrain'
 
 import { Flight, ramp, type Pixel } from './flight'
@@ -34,6 +34,24 @@ export class Orbit {
   )
   private links = new T.Group()
   private linked = ''
+  private towns?: ReturnType<typeof cityLights>
+  private townKey = ''
+  private lightTowns(w: World) {
+    const key = [w.villages.length, Math.floor(w.day / 30), w.terrainVersion].join('/')
+    if (this.towns && this.townKey === key) return
+    this.dropTowns()
+    this.townKey = key
+    this.towns = cityLights(w)
+    this.sphere.add(this.towns)
+  }
+  private dropTowns() {
+    if (!this.towns) return
+    this.sphere.remove(this.towns)
+    this.towns.geometry.dispose()
+    this.towns.material.dispose()
+    this.towns.dispose()
+    this.towns = undefined
+  }
   private world?: World
   readonly path = new Flight()
   private sky?: T.Texture
@@ -157,6 +175,7 @@ export class Orbit {
     this.enabled = !!w.config.planet
     this.world = w
     this.last = this.lastRender = this.linked = ''
+    this.dropTowns()
     if (this.banks) {
       this.sphere.remove(this.banks)
       this.banks.geometry.dispose()
@@ -220,6 +239,7 @@ export class Orbit {
       Math.floor(w.day / (overlay === 'none' ? 12 : 4)),
     ].join('/')
     this.connect(w)
+    this.lightTowns(w)
     const frameKey = [
       this.linked,
       width,
@@ -229,6 +249,8 @@ export class Orbit {
       longitude.toFixed(6),
       f.level.toFixed(6),
       clock,
+      this.daytime.toFixed(4),
+      this.townKey,
       night,
       render.getPixelRatio(),
     ].join('/')
@@ -259,6 +281,9 @@ export class Orbit {
     const sun = u.sun.value
     sun.set(-0.55, 0.55, 0.69).normalize()
     if (night) sun.applyAxisAngle(new T.Vector3(0, 1, 0), (this.daytime - 0.5) * tau)
+    this.towns!.visible = flatten < 0.02
+    this.towns!.material.uniforms.sun.value.copy(sun)
+    this.towns!.material.uniforms.time.value = clock
     this.sun.position.copy(sun).multiplyScalar(5)
     this.banks!.visible = overlay === 'none' && flatten < 0.45
     this.banks!.material.opacity = 1 - ramp(0, 0.45, flatten)

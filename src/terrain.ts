@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { clearance } from './sight'
+import { pixelated } from './pixels'
 import { RISE, clamp, tile, hash, wrap, type World, type Tile, type Point } from './model'
 import { localTemperature } from './sim'
 
@@ -19,11 +20,25 @@ class GroundBatch {
   colors: number[] = []
   normals: number[] = []
   indices: number[] = []
-  face(vertices: number[], nx: number, ny: number, nz: number, c: T.Color, shade?: number[]) {
+  /** The turf above a face, and how far below it each corner lies. */
+  turf: number[] = []
+  drop: number[] = []
+  face(
+    vertices: number[],
+    nx: number,
+    ny: number,
+    nz: number,
+    c: T.Color,
+    shade?: number[],
+    turf?: T.Color
+  ) {
     const n = this.positions.length / 3
     this.positions.push(...vertices)
+    const top = turf ? Math.max(vertices[1], vertices[4]) : 0
     for (let i = 0; i < 4; i++) {
       const l = shade ? shade[i] : 1
+      this.turf.push(turf ? turf.r : 0, turf ? turf.g : 0, turf ? turf.b : 0)
+      this.drop.push(turf ? top - vertices[i * 3 + 1] : 9)
       this.normals.push(nx, ny, nz)
       this.colors.push(c.r * l, c.g * l, c.b * l)
     }
@@ -32,12 +47,21 @@ class GroundBatch {
   top(x: number, y: number, z: number, s: number, c: T.Color, shade?: number[]) {
     this.face([x - s, y, z - s, x - s, y, z + s, x + s, y, z + s, x + s, y, z - s], 0, 1, 0, c, shade)
   }
-  side(x: number, y: number, z: number, dx: number, dz: number, low: number, c: T.Color) {
+  side(
+    x: number,
+    y: number,
+    z: number,
+    dx: number,
+    dz: number,
+    low: number,
+    c: T.Color,
+    turf?: T.Color
+  ) {
     const a = x + (dx + dz) / 2,
       b = z + (dz - dx) / 2,
       u = x + (dx - dz) / 2,
       v = z + (dz + dx) / 2
-    this.face([a, low, b, a, y, b, u, y, v, u, low, v], dx, 0, dz, c, [0.74, 1, 1, 0.74])
+    this.face([a, low, b, a, y, b, u, y, v, u, low, v], dx, 0, dz, c, [0.74, 1, 1, 0.74], turf)
   }
   build() {
     const geo = new T.BufferGeometry()
@@ -45,13 +69,19 @@ class GroundBatch {
     geo.setAttribute('position', new T.Float32BufferAttribute(this.positions, 3))
     geo.setAttribute('normal', new T.Float32BufferAttribute(this.normals, 3))
     geo.setAttribute('color', new T.Float32BufferAttribute(this.colors, 3))
+    geo.setAttribute('turf', new T.Float32BufferAttribute(this.turf, 3))
+    geo.setAttribute('drop', new T.Float32BufferAttribute(this.drop, 1))
     return geo
   }
 }
 
 const cube = new T.BoxGeometry(1, 1, 1)
-const daylight = new T.MeshLambertMaterial()
-const earth = new T.MeshLambertMaterial({ vertexColors: true })
+const daylight = pixelated(new T.MeshLambertMaterial(), {
+  strength: 0.42,
+  still: true,
+  leaves: true,
+})
+const earth = pixelated(new T.MeshLambertMaterial({ vertexColors: true }), { strength: 0.3, turf: true })
 class Blocks {
   matrices: T.Matrix4[] = []
   colors: T.Color[] = []
@@ -82,8 +112,23 @@ function tree(
   rand: () => number,
   reduced: boolean
 ) {
-  b.add(x, y, z, 0.14 * s, 0.72 * s, 0.14 * s, 0x654033)
   const light = 0.78 + rand() * 0.44
+  // Among the broadleaves stand birches and, now and then, a tree in blossom.
+  const kind = pine || snow ? 0 : rand()
+  const birch = kind > 0.8 && kind < 0.965,
+    blossom = kind >= 0.965
+  b.add(x, y, z, 0.15 * s, 0.72 * s, 0.15 * s, birch ? 0xe9e2d2 : 0x654033)
+  if (birch && !reduced)
+    for (let i = 0; i < 3; i++)
+      b.add(
+        x + (i % 2 ? 0.01 : -0.01),
+        y + (0.1 + i * 0.17) * s,
+        z,
+        0.156 * s,
+        0.03 * s,
+        0.156 * s,
+        0x4a4541
+      )
   if (reduced) {
     const c = pine ? 0x216953 : autumn ? 0xe05f26 : 0x5e9e21
     b.add(x, y + 0.37 * s, z, s, 0.74 * s, s, tint(c, light))
@@ -119,7 +164,19 @@ function tree(
     b.add(x, y + 1.8 * s, z, 0.18 * s, 0.26 * s, 0.18 * s, snow ? 0xffffff : 0x80ac46)
   } else {
     const c = tint(
-      autumn ? (rand() < 0.5 ? 0xf4a025 : 0xe05f26) : rand() < 0.4 ? 0x8dbc29 : 0x51a638,
+      blossom
+        ? 0xf3a6c0
+        : birch
+          ? autumn
+            ? 0xf7c62f
+            : 0xa9cc4a
+          : autumn
+            ? rand() < 0.5
+              ? 0xf4a025
+              : 0xe05f26
+            : rand() < 0.4
+              ? 0x8dbc29
+              : 0x51a638,
       light
     )
     b.add(x, y + 0.56 * s, z, 1.05 * s, 0.86 * s, 0.98 * s, c.clone().multiplyScalar(0.67))
@@ -143,7 +200,7 @@ function tree(
       0.88 * s,
       0.43 * s,
       0.82 * s,
-      snow ? 0xedf5fa : c.clone().lerp(color(0xffe15a), 0.23)
+      snow ? 0xedf5fa : c.clone().lerp(color(blossom ? 0xfff0f4 : 0xffe15a), 0.23)
     )
   }
 }
@@ -187,6 +244,79 @@ function palm(
         0.2 * s,
         0x3c982e
       )
+  }
+}
+
+const petals = [0xffd63f, 0xf7664e, 0xfff6f2, 0x8f7bf0, 0xf58ac2]
+/** Low growth on one open tile: blades of grass in uneven clumps, and sometimes flowers of one kind. */
+function meadow(b: Blocks, x: number, y: number, z: number, t: Tile, rand: () => number) {
+  const dry = t.biome === 'steppe'
+  const green = dry
+    ? 0xd9ab45
+    : t.biome === 'tundra'
+      ? 0x8b9a5c
+      : t.biome === 'tropic'
+        ? 0x4faf3c
+        : 0x79b83a
+  const clumps = 1 + Math.floor(rand() * 2)
+  for (let i = 0; i < clumps; i++) {
+    const u = x + rand() * 0.72 - 0.36,
+      v = z + rand() * 0.72 - 0.36
+    const tall = (dry ? 0.2 : 0.13) + rand() * 0.13
+    for (let j = 0; j < 3; j++)
+      b.add(
+        u + (j % 2 ? 0.055 : -0.03) + rand() * 0.03,
+        y,
+        v + (j > 1 ? 0.055 : -0.03) + rand() * 0.03,
+        0.04,
+        tall * (0.5 + rand() * 0.6),
+        0.04,
+        tint(green, 0.78 + rand() * 0.4)
+      )
+  }
+  if (rand() > (dry ? 0.12 : 0.27)) return
+  const bright = petals[Math.floor(rand() * petals.length)]
+  for (let i = 0; i < 2 + rand() * 2; i++) {
+    const u = x + rand() * 0.7 - 0.35,
+      v = z + rand() * 0.7 - 0.35,
+      stem = 0.12 + rand() * 0.09
+    b.add(u, y, v, 0.028, stem, 0.028, 0x4f8f35)
+    b.add(u, y + stem, v, 0.12, 0.034, 0.045, bright)
+    b.add(u, y + stem, v, 0.045, 0.034, 0.12, bright)
+    b.add(u, y + stem + 0.02, v, 0.044, 0.034, 0.044, bright === 0xffd63f ? 0xc9781f : 0xffd34a)
+  }
+}
+function cactus(b: Blocks, x: number, y: number, z: number, s: number, rand: () => number) {
+  const c = tint(0x4f8f45, 0.85 + rand() * 0.3)
+  b.add(x, y, z, 0.2, 0.75 * s, 0.2, c)
+  const side = rand() < 0.5 ? 1 : -1
+  b.add(x + 0.18 * side, y + 0.3 * s, z, 0.2, 0.12, 0.13, c)
+  b.add(x + 0.25 * side, y + 0.36 * s, z, 0.13, 0.26 * s, 0.13, c)
+  if (rand() < 0.6) {
+    b.add(x - 0.17 * side, y + 0.44 * s, z, 0.18, 0.1, 0.12, c)
+    b.add(x - 0.22 * side, y + 0.48 * s, z, 0.12, 0.2 * s, 0.12, c)
+  }
+  if (rand() < 0.4) b.add(x, y + 0.75 * s, z, 0.09, 0.06, 0.09, 0xf2699a)
+}
+/** Reeds and rushes where a low shore meets the water. */
+function reeds(b: Blocks, x: number, y: number, z: number, rand: () => number) {
+  for (let i = 0; i < 5; i++) {
+    const u = x + rand() * 0.8 - 0.4,
+      v = z + rand() * 0.8 - 0.4,
+      tall = 0.3 + rand() * 0.3
+    b.add(u, y, v, 0.035, tall, 0.035, tint(0x7da344, 0.8 + rand() * 0.4))
+    if (rand() < 0.5) b.add(u, y + tall - 0.02, v, 0.06, 0.13, 0.06, 0x7a4a2a)
+  }
+}
+function toadstools(b: Blocks, x: number, y: number, z: number, rand: () => number) {
+  const red = rand() < 0.6
+  for (let i = 0; i < 2 + rand() * 2; i++) {
+    const u = x + rand() * 0.6 - 0.3,
+      v = z + rand() * 0.6 - 0.3,
+      s = 0.7 + rand() * 0.7
+    b.add(u, y, v, 0.05 * s, 0.1 * s, 0.05 * s, 0xf3e6cf)
+    b.add(u, y + 0.09 * s, v, 0.16 * s, 0.06 * s, 0.16 * s, red ? 0xd23b2b : 0xa9774a)
+    b.add(u, y + 0.15 * s, v, 0.1 * s, 0.03 * s, 0.1 * s, red ? 0xf6ede2 : 0xc08f5e)
   }
 }
 
@@ -275,13 +405,22 @@ function patch(
       const c = surface(w, t, overlay, rand(), snow)
       const neighbors = axes.map(([dx, dz]) => tile(w, { x: x + dx, z: z + dz }))
       const heights = neighbors.map((q) => Math.max(0, q?.h ?? 0))
-      const shade = heights.map((h, j) => (h > t.h ? 0.71 : (neighbors[j]?.trees ?? 0) > 0 ? 0.93 : 1))
+      // Light is lost in corners: each corner is darkened by the three blocks that meet there.
+      const block = (dx: number, dz: number) => {
+        const q = tile(w, { x: x + dx, z: z + dz })
+        return !q ? 0 : q.h > t.h ? 1 : q.trees && q.h === t.h ? 0.35 : 0
+      }
+      const corner = (dx: number, dz: number) => {
+        const a = block(dx, 0),
+          b = block(0, dz)
+        return 1 - 0.17 * (a + b + (a === 1 && b === 1 ? 1 : block(dx, dz)))
+      }
       const occlude = t.trees && !busy[i] && overlay === 'none' ? 0.65 : 1
       g.top(x, y, z, 0.5, c.multiplyScalar(occlude), [
-        shade[2] * shade[3],
-        shade[2] * shade[1],
-        shade[0] * shade[1],
-        shade[0] * shade[3],
+        corner(-1, -1),
+        corner(-1, 1),
+        corner(1, 1),
+        corner(1, -1),
       ])
       for (let dir = 0; dir < 4; dir++) {
         const [dx, dz] = axes[dir],
@@ -313,7 +452,8 @@ function patch(
             dx,
             dz,
             (h - 1) * RISE - 0.001,
-            tint(cliff, 0.8 + rand() * 0.35)
+            tint(cliff, 0.8 + rand() * 0.35),
+            h === t.h ? c : undefined
           )
         }
       }
@@ -336,6 +476,19 @@ function patch(
           reduced
         )
       } else if (reduced) continue
+      else if (t.biome === 'desert' && !snow && t.h > 1 && t.h < 6 && rand() < 0.035)
+        cactus(b, x + rand() * 0.3 - 0.15, y, z + rand() * 0.3 - 0.15, 0.8 + rand() * 0.6, rand)
+      else if (
+        !snow &&
+        t.h === 1 &&
+        t.moisture > 0.35 &&
+        t.biome !== 'desert' &&
+        neighbors.some((q) => q && q.h <= 0) &&
+        rand() < 0.16
+      )
+        reeds(b, x, y, z, rand)
+      else if (!snow && t.h > 1 && t.moisture > 0.3 && neighbors.some((q) => q?.trees) && rand() < 0.09)
+        toadstools(b, x, y, z, rand)
       else if (t.biome === 'desert' && !snow && t.h < 8 && rand() < 0.16) {
         // Wind-scoured sandstone and gold striations across the dunes.
         const a = rand() * 0.6 + 0.14
@@ -354,22 +507,7 @@ function patch(
         )
         b.add(x + 0.18, y, z + 0.1, s * 0.63, s * 0.41, s * 0.71, snow ? 0xf9ffff : 0xae9981)
       } else if (!snow && t.h > 1 && t.moisture > 0.14 && rand() < 0.55) {
-        const flower = rand() < (t.biome === 'steppe' ? 0.1 : 0.24)
-        const bright = rand() < 0.6 ? 0xffd63f : rand() < 0.5 ? 0xf7664e : 0xfff6f2
-        for (let j = 0; j < 3; j++) {
-          const u = x + rand() * 0.66 - 0.33,
-            v = z + rand() * 0.66 - 0.33
-          b.add(
-            u,
-            y,
-            v,
-            0.1,
-            rand() * 0.1 + 0.08,
-            0.1,
-            t.biome === 'steppe' ? 0xdca83e : t.biome === 'tundra' ? 0x879757 : 0x7dba37
-          )
-          if (flower) b.add(u, y + 0.15, v, 0.095, 0.08, 0.095, bright)
-        }
+        meadow(b, x, y, z, t, rand)
       }
     }
   const ground = new T.Mesh(g.build(), earth)

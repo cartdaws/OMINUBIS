@@ -3,6 +3,7 @@
 import * as T from 'three'
 import { movement, seabed } from './biology'
 import { clearance } from './sight'
+import { pixelated, pool } from './pixels'
 import {
   RISE,
   YEAR,
@@ -14,6 +15,7 @@ import {
   type Selection,
   type Building,
 } from './model'
+import { housing } from './eras'
 import { standing } from './people'
 import { DAY, clockOf } from './ui'
 
@@ -194,6 +196,11 @@ const mix = (a: number, b: number) => {
   return ((h ^ (h >>> 13)) >>> 0) / 4294967296
 }
 const sign = [-1, 1]
+const irises = [0x3a2a24, 0x2f6b4f, 0x2b5f9e, 0x5a3a1e, 0x47505a]
+/** Lays an upright figure on its back, head to the pillow. */
+const lying = new T.Matrix4()
+  .makeRotationX(Math.PI / 2)
+  .premultiply(new T.Matrix4().makeTranslation(0, 0.14, -0.34))
 
 /** Procedural architecture. Local +z is the front door. */
 class Architecture {
@@ -206,8 +213,48 @@ class Architecture {
   flocks: Source[] = []
   constructor(
     private b: Blocks,
-    private lamps: Blocks
+    private lamps: Blocks,
+    private pools: Blocks
   ) {}
+  /** Light falling on level ground around a flame, in the current base. */
+  private shine(x: number, y: number, z: number, size = 3) {
+    this.pools.base.copy(this.b.base)
+    this.pools.box(x, y, z, size, 0.01, size, 0xffa640)
+  }
+  /** A lantern on a post at the edge of a road, where the ground around is level. */
+  private lantern(w: World, p: Point, x: number, y: number) {
+    const b = this.b
+    const open = [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ].find(([dx, dz]) => {
+      const q = { x: p.x + dx, z: p.z + dz }
+      const t = tile(w, q)
+      return t && t.h * RISE === y && !t.trees && !this.taken.has(t.z * w.config.size + t.x)
+    })
+    if (!open) return
+    for (let dz = -1; dz <= 1; dz++)
+      for (let dx = -1; dx <= 1; dx++) if (height(w, { x: p.x + dx, z: p.z + dz }) !== y) return
+    const [dx, dz] = open
+    b.at(x + dx * 0.62, y, p.z + dz * 0.62, Math.atan2(-dx, -dz))
+    b.box(0, 0.05, 0, 0.2, 0.1, 0.2, grey)
+    b.box(0, 0.5, 0, 0.09, 1, 0.09, beam)
+    b.box(0, 1.02, 0.12, 0.08, 0.07, 0.34, bark)
+    b.box(0, 0.95, 0.24, 0.03, 0.08, 0.03, ash)
+    b.box(0, 0.9, 0.24, 0.17, 0.03, 0.17, ash)
+    b.box(0, 0.8, 0.24, 0.13, 0.17, 0.13, 0xffd88a)
+    b.box(0, 0.7, 0.24, 0.17, 0.03, 0.17, ash)
+    for (const i of sign)
+      for (const j of sign) b.box(i * 0.07, 0.8, 0.24 + j * 0.07, 0.025, 0.18, 0.025, ash)
+    this.lamps.base.copy(b.base)
+    this.lamps.box(0, 0.8, 0.24, 0.136, 0.172, 0.136, 0xffc35e)
+    this.shine(0, 0.066, 0.3)
+  }
+  private w?: World
+  /** Tiles built on, where no post may stand. */
+  private taken = new Set<number>()
   random() {
     return (this.seed = (Math.imul(this.seed, 1664525) + 1013904223) >>> 0) / 4294967296
   }
@@ -217,6 +264,12 @@ class Architecture {
   }
   roads(w: World, project: (p: Point) => number | undefined) {
     const b = this.b
+    this.w = w
+    for (const o of w.buildings)
+      for (let dz = -1; dz <= 1; dz++)
+        for (let dx = -1; dx <= 1; dx++)
+          this.taken.add((o.z + dz) * w.config.size + ((o.x + dx + w.config.size) % w.config.size))
+    for (const v of w.villages) for (const r of v.roads) this.taken.add(r.z * w.config.size + r.x)
     for (const v of w.villages)
       for (const p of v.roads) {
         const x = project(p)
@@ -249,6 +302,7 @@ class Architecture {
             i === 0 ? 0xcc965a : 0xf2c987
           )
         }
+        if (mix(p.x, p.z) < 0.24) this.lantern(w, p, x, y)
       }
   }
   /** One tile of bridge. Rails follow the crossing, and posts stand in the water. */
@@ -504,6 +558,18 @@ class Architecture {
   }
   private door(x: number, z: number, y = 0) {
     const b = this.b
+    // A flame beside every door.
+    b.box(x + 0.36, y + 0.72, z + 0.09, 0.05, 0.16, 0.07, bark)
+    b.box(x + 0.36, y + 0.83, z + 0.1, 0.07, 0.08, 0.08, 0xffd27a)
+    this.lamps.base.copy(b.base)
+    this.lamps.box(x + 0.36, y + 0.83, z + 0.1, 0.076, 0.086, 0.086, 0xffc35e)
+    // Only where there is level ground to fall on.
+    const step = this.anchor(x, 0, z + 0.9)
+    if (
+      this.w &&
+      height(this.w, { x: Math.round(step.x), z: Math.round(step.z) }) === b.base.elements[13]
+    )
+      this.shine(x + 0.1, 0.07, z + 0.75, 2.1)
     b.box(x, y + 0.413, z, 0.51, 0.82, 0.12, beam)
     b.box(x, y + 0.405, z + 0.059, 0.39, 0.76, 0.064, cedar)
     for (const i of sign) b.box(x + i * 0.091, y + 0.4, z + 0.094, 0.019, 0.72, 0.012, bark)
@@ -817,11 +883,24 @@ class Architecture {
 
 export class Props {
   private geometry = new T.BoxGeometry()
-  private solid = new T.MeshLambertMaterial()
+  private solid = pixelated(new T.MeshLambertMaterial(), { strength: 0.26, still: true })
+  private cloth = pixelated(new T.MeshLambertMaterial(), { strength: 0.13 })
   private mist = new T.MeshBasicMaterial({ transparent: true, opacity: 0.32, depthWrite: false })
   private amberLight = new T.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
+  private lamplight = pool(
+    new T.MeshBasicMaterial({
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      blending: T.AdditiveBlending,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    })
+  )
   private houses: Blocks
   private lamps: Blocks
+  private pools: Blocks
   private live: Blocks
   private steam: Blocks
   private town: Architecture
@@ -840,7 +919,24 @@ export class Props {
   private bounds = new T.Sphere(new T.Vector3(), 1.25)
   private times = new Map<number, number>()
   private tick = -1
+  private flicker = 0
   private lod = 1
+  /** People with a bed under a roof tonight. They sleep out of sight. */
+  private housed = new Set<number>()
+  private bedtime = ''
+  private beds(w: World) {
+    const key = w.day + '/' + w.buildings.length + '/' + w.people.length
+    if (this.bedtime === key) return
+    this.bedtime = key
+    this.housed.clear()
+    const left = new Map(w.villages.map((v) => [v.id, housing(v, w.buildings)]))
+    for (const p of w.people) {
+      const n = left.get(p.village) ?? 0
+      if (n < 1) continue
+      this.housed.add(p.id)
+      left.set(p.village, n - 1)
+    }
+  }
   /** The body the player is steering, drawn where the player put it. */
   steer?: { id: number; x: number; z: number; angle: number; moved: number }
   /** A figure not to draw: the one whose eyes the camera looks through. */
@@ -856,10 +952,11 @@ export class Props {
     public camera?: T.Camera
   ) {
     this.houses = new Blocks(scene, this.geometry, this.solid, 8192)
-    this.live = new Blocks(scene, this.geometry, this.solid, 1536, true)
+    this.live = new Blocks(scene, this.geometry, this.cloth, 1536, true)
     this.steam = new Blocks(scene, this.geometry, this.mist, 128, true)
     this.lamps = new Blocks(scene, this.geometry, this.amberLight, 128)
-    this.town = new Architecture(this.houses, this.lamps)
+    this.pools = new Blocks(scene, this.geometry, this.lamplight, 64)
+    this.town = new Architecture(this.houses, this.lamps, this.pools)
   }
   private blades(m: Vane) {
     const b = this.live
@@ -920,6 +1017,63 @@ export class Props {
         b.box(0, 0.54, 0, 0.42, 0.24, 0.66, ivory)
         for (const i of sign) for (const j of sign) b.box(i * 0.28, 0.17, j * 0.26, 0.07, 0.3, 0.3, bark)
       }
+    }
+  }
+  /** What someone wears over their tunic, by trade. */
+  private outfit(p: Person, tunic: number, sway: number, sleep: boolean) {
+    const b = this.live,
+      id = p.id
+    const belt = () => {
+      b.box(0, 0.225, 0, 0.268, 0.042, 0.2, bark)
+      b.box(0, 0.225, 0.101, 0.05, 0.036, 0.012, gold)
+    }
+    const skirt = (c: number) => b.box(0, 0.135, 0, 0.27, 0.13, 0.19 + Math.abs(sway) * 0.05, c)
+    b.box(0, 0.425, 0.012, 0.15, 0.03, 0.185, ivory)
+    switch (p.prophet ? 'Prophet' : p.job) {
+      case 'Prophet':
+        skirt(ivory)
+        b.box(0, 0.29, 0.097, 0.05, 0.29, 0.012, gold)
+        break
+      case 'Farmer':
+        b.box(0, 0.2, 0, 0.266, 0.12, 0.198, 0x3f5f8f)
+        b.box(0, 0.305, 0.097, 0.15, 0.12, 0.014, 0x3f5f8f)
+        for (const i of sign) b.box(i * 0.062, 0.39, 0, 0.028, 0.1, 0.2, 0x3f5f8f)
+        break
+      case 'Builder':
+        for (const i of sign) b.box(i * 0.09, 0.31, 0, 0.085, 0.24, 0.202, 0x8a5a34)
+        belt()
+        b.box(0.12, 0.2, 0.06, 0.05, 0.08, 0.09, cedar)
+        break
+      case 'Artisan':
+        b.box(0, 0.22, 0.099, 0.2, 0.28, 0.014, 0xb98a56)
+        b.box(0, 0.24, 0, 0.268, 0.03, 0.2, 0x8a6238)
+        b.box(0.05, 0.2, 0.108, 0.06, 0.05, 0.012, 0x8a6238)
+        break
+      case 'Healer':
+        skirt(0xf4f0e6)
+        b.box(0, 0.29, 0.097, 0.19, 0.27, 0.012, 0xf4f0e6)
+        b.box(0, 0.32, 0.105, 0.09, 0.03, 0.01, 0xd8423a)
+        b.box(0, 0.32, 0.105, 0.03, 0.09, 0.01, 0xd8423a)
+        break
+      case 'Scholar':
+        skirt(0x4b3f74)
+        for (const i of sign) b.box(i * 0.1, 0.29, 0, 0.062, 0.3, 0.202, 0x4b3f74)
+        if (!sleep) b.box(-0.17, 0.26, 0.11, 0.03, 0.13, 0.1, crimson)
+        break
+      case 'Priest':
+        skirt(0xefe6cf)
+        b.box(0, 0.27, 0.097, 0.075, 0.3, 0.012, 0x8e2f3c)
+        b.box(0, 0.36, 0.104, 0.05, 0.05, 0.012, gold)
+        break
+      case 'Woodcutter':
+        for (let i = 0; i < 3; i++) b.box(0, 0.215 + i * 0.085, 0, 0.262, 0.026, 0.194, 0x6e2320)
+        b.box(0.05, 0.33, -0.115, 0.03, 0.34, 0.03, bark, 0.5)
+        b.box(-0.03, 0.46, -0.115, 0.1, 0.08, 0.026, 0xb9c0c6, 0.5)
+        break
+      default:
+        belt()
+        if (p.sex === 'F' && id % 2) skirt(tunic)
+        else if (id % 3 === 0) b.box(0, 0.3, 0.097, 0.03, 0.2, 0.01, ivory)
     }
   }
   private character(w: World, p: Person, targetX: number, dt: number, time: number, selected: boolean) {
@@ -1047,6 +1201,10 @@ export class Props {
       pose.y = (ground > 0 ? ground : cell?.bridge ? DECK + 0.03 : move.fly ? 0 : -0.24) + pose.lift
     }
     if (this.hidden === id) return
+    if (pose.asleep && !selected && this.housed.has(id)) {
+      this.visible.delete(id)
+      return
+    }
     const { x, y, z, angle } = pose
     const close = this.closeTo ? Math.hypot(x - this.closeTo.x, z - this.closeTo.z) : Infinity
     const far = this.closeTo ? close > 40 : this.lod < 0.68 || (w.people.length > 600 && this.lod < 1.46)
@@ -1062,7 +1220,13 @@ export class Props {
       hair = years > 62 ? 0xbcb3a4 : hairColors[id % 7]
     const tunic = p.frozen ? 0x9de3ff : p.prophet ? ivory : clothColors[id % 9]
     const sleep = !!pose.asleep
-    b.at(x, y + (sleep ? 0 : Math.abs(sway) * 0.052), z, angle, scale, sleep ? scale * 0.55 : scale)
+    b.at(x, y + (sleep ? 0.06 : Math.abs(sway) * 0.052), z, angle, scale)
+    if (sleep) {
+      // No roof tonight: a bedroll on the ground, and the sleeper on their back.
+      b.box(0, 0, 0, 0.46, 0.06, 0.92, 0x8a5a3a)
+      b.box(0, 0.05, 0.3, 0.36, 0.07, 0.24, chalk)
+      b.base.multiply(lying)
+    }
     if (detail) {
       for (const i of sign) {
         b.box(0.072 * i, 0.1, sway * i * 0.061, 0.109, 0.186, 0.106, beam, 0, sway * i * 0.27)
@@ -1070,7 +1234,7 @@ export class Props {
       }
     } else b.box(0, 0.089, 0, 0.231, 0.178, 0.119, beam)
     b.box(0, 0.29, 0, 0.258, 0.297, 0.19, tunic)
-    if (detail) b.box(0, 0.269, 0, 0.269, 0.042, 0.204, bark)
+    if (detail) this.outfit(p, tunic, sway, sleep)
     for (const i of sign) {
       const reach =
         p.action === 'Praying' || p.action === 'Talking' ? 0.115 + nod * 0.05 : -sway * i * 0.078
@@ -1086,11 +1250,22 @@ export class Props {
     b.box(0, head, 0, 0.311, 0.284, 0.294, skin)
     b.box(0, head + 0.113, -0.025, 0.342, 0.141, 0.34, hair)
     if (detail) {
+      const look = walking ? 0 : Math.sin(time * 0.9 + id * 2) > 0.55 ? 0.014 : 0
       b.box(0, head, -0.129, 0.317, 0.161, 0.101, hair)
       b.box(-0.112, head + 0.041, 0.107, 0.074, 0.082, 0.115, hair)
       for (const i of sign)
-        b.box(0.076 * i, head - 0.02, 0.148, 0.037, sleep ? 0.012 : 0.053, 0.019, 0x342427)
+        if (sleep) b.box(0.076 * i, head - 0.025, 0.148, 0.05, 0.012, 0.012, 0x342427)
+        else {
+          // White, iris and brow, one pixel each, glancing where the walk goes.
+          b.box(0.078 * i, head - 0.018, 0.146, 0.074, 0.05, 0.012, 0xfdfaf2)
+          b.box(0.066 * i + look, head - 0.018, 0.1475, 0.037, 0.05, 0.014, irises[(id * 7) % 5])
+          b.box(0.078 * i, head + 0.026, 0.1475, 0.08, 0.016, 0.014, hair)
+        }
       b.box(0, head - 0.088, 0.149, 0.062, 0.016, 0.016, 0x82372d)
+      if (p.sex === 'M' && years > 24 && id % 3 === 0) {
+        b.box(0, head - 0.112, 0.118, 0.27, 0.07, 0.076, hair)
+        for (const i of sign) b.box(i * 0.13, head - 0.07, 0.118, 0.05, 0.09, 0.076, hair)
+      }
       if (p.sex === 'F') b.box(0, head - 0.027, -0.213, 0.163, 0.227, 0.181, hair)
       if (p.job === 'Farmer' || (p.job === 'Forager' && id % 2 === 0)) {
         b.box(0, head + 0.183, 0, 0.519, 0.051, 0.521, 0xffcc58)
@@ -1136,6 +1311,7 @@ export class Props {
     }
     this.lod = level
     this.open = standing(w)
+    this.beds(w)
     // Cache architecture around a coarse camera cell. Keep enough padding for
     // tilted views and shadows. Culling this batch avoids submitting distant cities.
     const n = w.config.planet ? w.config.size : 0
@@ -1159,7 +1335,8 @@ export class Props {
       this.revision = revision
       this.houses.clear()
       this.lamps.clear()
-      this.town = new Architecture(this.houses, this.lamps)
+      this.pools.clear()
+      this.town = new Architecture(this.houses, this.lamps, this.pools)
       this.town.roads(w, project)
       this.projected.clear()
       this.shallows.clear()
@@ -1178,8 +1355,11 @@ export class Props {
       this.town.floor(w, this.shallows)
       this.houses.finish()
       this.lamps.finish()
+      this.pools.finish()
     }
-    this.lamps.mesh.visible = darkness > 0.01 && w.people.length > 0
+    this.lamps.mesh.visible = this.pools.mesh.visible = darkness > 0.01 && w.people.length > 0
+    // Flames never hold quite still.
+    this.lamplight.opacity = clamp(darkness * 1.5) * (0.62 + 0.03 * Math.sin((this.flicker += dt * 9)))
     this.amberLight.opacity = clamp(darkness * 1.45)
     this.live.clear()
     this.steam.clear()

@@ -45,8 +45,10 @@ export function starField() {
       const cloud = Math.pow(gas, 2.8) * Math.exp(-band * band * 9) * 2.1
       const dust = random() * 3
       const b = (y * w + x) * 4
-      pixels.data[b] = 4 + cloud * (u < 0.5 ? 30 : 53) + dust
-      pixels.data[b + 1] = 10 + cloud * (u < 0.5 ? 55 : 37) + dust
+      // Blue gas turns violet gradually across the sky.
+      const violet = clamp((u - 0.3) / 0.4 + (noise(3 * u + 20, 3 * v) - 0.5) * 0.5)
+      pixels.data[b] = 4 + cloud * (30 + 23 * violet) + dust
+      pixels.data[b + 1] = 10 + cloud * (55 - 18 * violet) + dust
       pixels.data[b + 2] = 26 + cloud * 114 + dust
       pixels.data[b + 3] = 255
     }
@@ -182,7 +184,7 @@ export const globeMaterial = () =>
      float wave=sin(sparkle*80.+time*1.1);
      ink+=spec*vec3(.12,.27,.34)+step(.966,sparkle)*max(.0,wave)*(.2+spec*.7);
    }
-   vec3 light=vec3(.38,.49,.64)+vec3(.77,.64,.45)*smoothstep(-.32,1.,day);
+   vec3 light=mix(vec3(.17,.22,.38),vec3(.38,.49,.64),smoothstep(-.45,.12,day))+vec3(.77,.64,.45)*smoothstep(-.32,1.,day);
    vec3 col=ink*light;
    col=mix(col,vec3(.06,.12,.31),.25*(1.-smoothstep(-.35,.27,day)));
    col=mix(col,vec3(.31,.73,1.),rim*.73);
@@ -317,6 +319,70 @@ export function makeSurface(w: World, overlay: Overlay) {
   geometry.userData = { heights, owners, light } satisfies GlobeData
   recolor(w, geometry, overlay)
   return geometry
+}
+/** Towns seen from space: clusters of small square lights that come on as night reaches them. */
+export function cityLights(w: World) {
+  const spots: [T.Vector3, number][] = []
+  const people = new Map<number, number>()
+  for (const p of w.people) people.set(p.village, (people.get(p.village) ?? 0) + 1)
+  for (const v of w.villages) {
+    const n = people.get(v.id) ?? 0
+    if (!n) continue
+    const rand = seeded(hash(w.config.seed + v.id))
+    const lights = Math.min(26, 5 + Math.round(n / 7))
+    for (let i = 0; i < lights; i++) {
+      const spread = i ? 0.9 + Math.sqrt(lights) * 0.85 * rand() : 0,
+        a = rand() * tau
+      const x = v.x + Math.cos(a) * spread,
+        z = v.z + Math.sin(a) * spread
+      const t =
+        w.tiles[
+          Math.round(clamp(z, 0, w.config.size / 2 - 1)) * w.config.size +
+            wrap(Math.round(x), w.config.size)
+        ]
+      if (!t || t.h <= 0) continue
+      spots.push([
+        normal(x, z, w.config.size).multiplyScalar(1.003 + relief(t.h)),
+        i ? 0.6 + rand() * 0.6 : 1.5,
+      ])
+    }
+  }
+  const material = new T.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: T.AdditiveBlending,
+    uniforms: { sun: { value: new T.Vector3() }, time: { value: 0 } },
+    vertexShader: `
+ uniform vec3 sun;
+ uniform float time;
+ varying vec2 at;
+ varying float glow;
+ void main(){
+   vec3 c=instanceMatrix[3].xyz;
+   vec3 n=normalize(mat3(modelViewMatrix)*c);
+   at=position.xy*2.;
+   float size=length(instanceMatrix[0].xyz);
+   glow=(1.-smoothstep(-.12,.22,dot(n,sun)))*smoothstep(.02,.25,n.z)*(.9+.1*sin(time*3.+c.x*900.));
+   vec4 q=modelViewMatrix*vec4(c,1.);
+   q.xy+=position.xy*size;
+   gl_Position=projectionMatrix*q;
+ }`,
+    fragmentShader: `
+ varying vec2 at;
+ varying float glow;
+ void main(){
+   float d=max(abs(at.x),abs(at.y));
+   float core=step(d,.34),halo=pow(max(0.,1.-length(at)),2.);
+   gl_FragColor=vec4(mix(vec3(1.,.62,.2),vec3(1.,.9,.62),core),glow*max(core,halo*.55));
+ }`,
+  })
+  const mesh = new T.InstancedMesh(new T.PlaneGeometry(1, 1), material, Math.max(1, spots.length))
+  mesh.count = spots.length
+  mesh.frustumCulled = false
+  spots.forEach(([p, s], i) =>
+    mesh.setMatrixAt(i, new T.Matrix4().makeScale(0.031 * s, 0.031 * s, 0.031 * s).setPosition(p))
+  )
+  return mesh
 }
 export function clouds(w: World) {
   const rand = seeded(hash(w.config.seed + 'skies'))

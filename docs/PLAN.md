@@ -111,6 +111,8 @@ Progress so far:
 
 Version 0.5.0 completes this milestone. Version 0.5.1 returns to the cube models and stops the shoulder camera from passing through roofs, trees and hills.
 
+Version 0.5.2 improves the look in ten rounds while keeping every model a cube. Faces wear square pixels, turf hangs over soil, and corners are shaded. Grass, flowers, reeds, mushrooms, cacti, birches and blossom trees grow where the climate allows. Lanterns and doorways light the streets at night, and people with a bed go indoors to sleep. Trades have their own clothes. Clouds drop moving shadows, dusk turns golden, and towns glow on the dark side of the globe.
+
 ### 6. The Living Universe
 
 - Use spatially partitioned regions and population cohorts, preserving observed individuals and households across transitions. Move routine ticks and preview workloads to workers with incremental state transfer. Benchmark each scale before expanding.

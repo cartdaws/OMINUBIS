@@ -107,6 +107,10 @@ The second layer is what residents believe. Each person holds three beliefs: tha
 
 Every act is recorded with the day, the state of luck and the next id at that moment. Compressed frames of the world are kept with fingerprints: all frames for the last two years, then one a year to twenty years, one a decade to two hundred and one a century after that. Going to any date replays from the nearest frame and checks each frame it passes. An act in the past starts a branch. A comparison runs each act and a control under the same rerolled luck, then compares them pair by pair with a sign test. An investigation reruns a period from the frame before it with history's own luck, with rerolled luck, without each act and without all of them. Up to four workers share the runs.
 
+### What you see
+
+Every model is made of cubes. Textures are worked out in the shader from the position on each face, so they add no geometry or downloads, and they fade out before pixels get finer than the screen. Lanterns, clothes, wind, cloud shadows, petals and fireflies are drawn only. Nothing in the simulation reads them. People who have a bed under the town's housing count are not drawn while they sleep. The rest lie on bedrolls.
+
 ### Decrees
 
 A regional climate decree applies only to cells inside its area. Other timed acts save the values they change. At the end each value is restored only if it still holds what the act set, so a law that people repealed or replaced is left alone.

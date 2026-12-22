@@ -4,6 +4,9 @@ import { clamp, wrap, RISE, tile, type Selection, type World, type Point } from 
 import { Terrain, type Overlay } from './terrain'
 import { Props } from './props'
 import { Sky } from './sky'
+import { Dome } from './dome'
+import { Motes } from './motes'
+import { breeze, overcast, texture } from './pixels'
 import { Sea } from './sea'
 import { Orbit } from './orbit'
 import { Radiance } from './radiance'
@@ -85,36 +88,8 @@ export class Scene {
   private eye = new T.PerspectiveCamera(72, 1, 0.04, 140)
   /** How far the shoulder camera has room to stand back, from 0 to 1. */
   private room = 1
-  /** The sky seen from the ground: deep overhead, pale at the horizon, with the sun's glow. */
-  private dome = new T.Mesh(
-    new T.SphereGeometry(110, 32, 16),
-    new T.ShaderMaterial({
-      side: T.BackSide,
-      depthWrite: false,
-      fog: false,
-      uniforms: {
-        top: { value: new T.Color(0x3f7fd0) },
-        horizon: { value: new T.Color(0xbfe2ee) },
-        glow: { value: new T.Color(0xfff1c8) },
-        sun: { value: new T.Vector3(0, 1, 0) },
-      },
-      vertexShader: `varying vec3 dir;
-        void main() {
-          dir = normalize(position);
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-        }`,
-      fragmentShader: `uniform vec3 top; uniform vec3 horizon; uniform vec3 glow; uniform vec3 sun;
-        varying vec3 dir;
-        void main() {
-          float up = max(dir.y, 0.0);
-          vec3 c = mix(horizon, top, pow(up, 0.55));
-          c = mix(c, horizon * 0.82, clamp(-dir.y * 3.0, 0.0, 1.0));
-          float s = max(dot(normalize(dir), normalize(sun)), 0.0);
-          c += glow * (pow(s, 900.0) * 1.6 + pow(s, 12.0) * 0.22);
-          gl_FragColor = vec4(c, 1.0);
-        }`,
-    })
-  )
+  private dome = new Dome()
+  private motes = new Motes()
   private get lens(): T.Camera {
     return this.piloting ? this.eye : this.camera
   }
@@ -175,10 +150,7 @@ export class Scene {
       this.rain
     )
     this.scene.fog = new T.Fog(0xa3d5e4, 153, 240)
-    this.dome.visible = false
-    this.dome.renderOrder = -10
-    this.dome.frustumCulled = false
-    this.scene.add(this.dome)
+    this.scene.add(this.dome.mesh, this.motes.mesh)
     const controls = (this.controls = new CameraControls(this.camera, canvas))
     controls.mouseButtons.left = CameraControls.ACTION.SCREEN_PAN
     controls.mouseButtons.right = CameraControls.ACTION.ROTATE
@@ -474,15 +446,26 @@ export class Scene {
       .setHex(0xffefcf)
       .lerp(new T.Color(0xffaa6a), clamp(1.1 - Math.abs(sunHeight - 0.22) * 2.4))
       .lerp(new T.Color(0x84abff), darkness)
-    this.ambient.color.setHex(0xe0f6ff).lerp(new T.Color(0x808fff), darkness)
-    this.ambient.groundColor.setHex(0xecd2cf).lerp(new T.Color(0x604588), darkness)
+    // Low sun turns the whole land golden, then rose, before the blue of night.
+    const golden = clamp(1 - Math.abs(sunHeight - 0.16) * 3.6)
+    this.sun.color.lerp(new T.Color(0xff8a3c), golden * 0.55)
+    this.sun.intensity *= 1 + 0.25 * golden
+    this.ambient.color
+      .setHex(0xe0f6ff)
+      .lerp(new T.Color(0x808fff), darkness)
+      .lerp(new T.Color(0xffb48c), golden * 0.42)
+    this.ambient.groundColor
+      .setHex(0xecd2cf)
+      .lerp(new T.Color(0x604588), darkness)
+      .lerp(new T.Color(0xd9788a), golden * 0.35)
     const local = w.config.planet ? this.center : undefined
     const sx = local ? Math.round(local.x) : n / 2,
       sz = local ? Math.round(local.z) : n / 2
     this.sun.target.position.set(sx, 0, sz)
     const sweep = this.nightCycle && this.rate < DAY ? Math.sin(noon) : 0
     this.sun.position.set(sx - 40 + 46 * sweep, 12 + 44 * Math.max(0.2, sunHeight), sz + 18)
-    const extent = local ? 42 : Math.ceil(n * 0.65)
+    // On foot only what is near can be seen, so shadows can be drawn far finer.
+    const extent = pilot ? 22 : local ? 42 : Math.ceil(n * 0.65)
     const lens = this.sun.shadow.camera
     if (lens.right !== extent) {
       Object.assign(lens, { left: -extent, right: extent, top: extent, bottom: -extent })
@@ -498,20 +481,43 @@ export class Scene {
     const fog = this.scene.fog as T.Fog
     fog.near = pilot ? 14 : 153
     fog.far = pilot ? 44 : 240
-    this.dome.visible = !!pilot
+    this.dome.mesh.visible = !!pilot
+    this.sky.grounded = !!pilot
     if (pilot) {
-      const u = (this.dome.material as T.ShaderMaterial).uniforms
-      u.top.value.setHex(0x3f7fd0).lerp(new T.Color(0x050914), darkness)
-      u.horizon.value
-        .setHex(0xbfe2ee)
-        .lerp(new T.Color(0xffb487), clamp(1 - Math.abs(sunHeight - 0.15) * 3) * 0.55)
-        .lerp(new T.Color(0x16203a), darkness)
-        .lerp(new T.Color(0x9aa6b2), this.weather * 0.5)
-      u.glow.value.setHex(0xfff1c8).multiplyScalar(1 - darkness)
-      u.sun.value.copy(this.sun.position).sub(this.sun.target.position).normalize()
-      fog.color.copy(u.horizon.value)
-      this.dome.position.copy(this.eye.position)
-    } else fog.color.setHex(0xa3d5e4)
+      const light = this.sun.position.clone().sub(this.sun.target.position)
+      this.dome.update(this.eye.position, {
+        height: sunHeight,
+        darkness,
+        weather: this.weather,
+        // The light never sinks below the land, but the sun in the sky does.
+        sun: new T.Vector3(light.x, 56 * sunHeight, light.z),
+        moon: light,
+        time: this.clock,
+      })
+      fog.color.copy(this.dome.haze)
+      this.sea.shoreView(this.dome)
+    } else {
+      fog.color.setHex(0xa3d5e4)
+      this.sea.shoreView()
+    }
+    breeze.value = this.clock
+    texture.value = this.quality === 'low' ? 0 : 1
+    // Fair-weather clouds drop shadows by day. Under rain the whole sky is one cloud.
+    overcast.value =
+      this.overlay === 'none'
+        ? 0.24 * (1 - darkness * 1.4) * (1 - this.weather) * Number(darkness < 0.7)
+        : 0
+    const near = pilot
+      ? this.eye.position
+      : new T.Vector3(this.center.x, this.ground(this.center), this.center.z)
+    this.motes.update(
+      w,
+      this.quality !== 'low' && this.level > 1.35 ? near : undefined,
+      this.clock,
+      darkness,
+      this.weather,
+      !pilot
+    )
     this.sky.update(n, this.clock, this.level, this.lens, local)
     this.terrain.update(
       w,
