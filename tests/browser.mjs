@@ -41,8 +41,23 @@ try {
   await p.keyboard.press('Space')
   assert.equal(await text('#population'), '144')
   await p.waitForSelector('#badge')
-  assert.equal(await p.locator('#labels.orbital .pin:visible').count(), 3)
-  await p.mouse.click(720, 427)
+  // Towns on the near side are named, and none show through the globe. The first faces the player.
+  const towns = await p.evaluate(() => {
+    const { w, orbitView } = window.scene,
+      n = w.config.size
+    return w.villages.map((v) => {
+      const away = Math.abs(((v.x - orbitView.path.center.x + n * 1.5) % n) - n / 2) / n
+      return { away: away * 360 }
+    })
+  })
+  assert.ok(towns[0].away <= 52, 'the first town faces the player')
+  const named = await p.locator('#labels.orbital .pin:visible').count()
+  const between = (low, high) => named >= low && named <= high
+  assert.ok(
+    between(towns.filter((t) => t.away < 65).length, towns.filter((t) => t.away < 90).length),
+    `${named} towns named`
+  )
+  await p.mouse.click(860, 560)
   await p.waitForSelector('#panel header')
   assert.match(await text('#panel'), /Coordinates/)
   await click('focus')
@@ -61,7 +76,9 @@ try {
   assert.match(await text('#panel'), /Not sure what you mean/)
   await close()
   await click('people')
-  await p.locator('#search').fill('Elva Wilde')
+  // The fifth resident, whoever that is in this world.
+  const resident = await p.evaluate(() => window.scene.w.people.find((q) => q.id === 5).name)
+  await p.locator('#search').fill(resident)
   await p.locator('#results .line').first().click()
   await p.waitForSelector('.bar')
   await settle()
@@ -70,7 +87,7 @@ try {
   await click('track:5')
   await click('family:5')
   await click('tracked')
-  assert.match(await text('.kin-tracked'), /Elva Wilde/)
+  assert.ok((await text('.kin-tracked')).includes(resident))
   await click('person:5')
   await click('genetics')
   await p.locator('#strength').fill('1.5')
@@ -124,7 +141,7 @@ try {
   assert.equal(await text('#population'), '144')
   await click('people')
   await click('tracked')
-  assert.match(await text('.kin-tracked'), /Elva Wilde/)
+  assert.ok((await text('.kin-tracked')).includes(resident))
   await close()
   await p.locator('#pin0').click()
   await p.waitForSelector('#labels:not(.orbital)')

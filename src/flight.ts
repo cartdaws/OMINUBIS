@@ -113,7 +113,7 @@ export class Flight {
     this.n = w.config.size
     this.width = 0
     this.resize(width, height, halfSpan)
-    this.center = { x: wrap(w.villages[0].x + this.n * 0.135, this.n), z: this.n * 0.234 }
+    this.center = { x: this.facing(w), z: this.n * 0.234 }
     this.target = { ...this.center }
     this.altitude = this.targetY = 0
     this.level = this.wanted = this.fit
@@ -124,6 +124,26 @@ export class Flight {
     this.last = ''
     this.destination = undefined
     this.lock = undefined
+  }
+  /** The longitude that brings the most towns into view while the first stays well in front. */
+  private facing(w: World) {
+    const first = w.villages[0].x
+    let best = first,
+      most = -Infinity
+    for (let turned = -0.14; turned <= 0.14; turned += 0.005) {
+      const x = first + turned * this.n
+      let score = 0
+      for (const v of w.villages) {
+        const away = (Math.abs(arc(v.x - x, this.n)) / this.n) * turn
+        // Past about 72 degrees a town is lost at the edge of the globe.
+        if (away < 1.26) score += 1 + 0.2 * Math.cos(away)
+      }
+      if (score > most + 1e-9) {
+        most = score
+        best = x
+      }
+    }
+    return wrap(best, this.n)
   }
   private heightAt(p: Point) {
     return Math.max(0, tile(this.world!, p)?.h ?? 0) * RISE

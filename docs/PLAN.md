@@ -115,6 +115,8 @@ Version 0.5.2 improves the look in ten rounds while keeping every model a cube. 
 
 Version 0.5.3 comes from a long playtest before Milestone 6. Landing on a town no longer freezes, scrolling works over town labels, and the view buttons stay beside an open panel. People keep out of one another's way and use the whole town. Blossom waits for spring, the opening morning is clearer, and seabeds fade into deep water.
 
+Version 0.5.4 rebuilds world generation. Coasts and hills are smooth instead of ragged, rivers wind down through valleys instead of cutting straight trenches, and no town has water running through it. Mountains have clean snow lines. A new world opens facing its first town, lit by the hour on the clock. The same seed now makes a different world. Saved worlds and timelines keep the land they were made with.
+
 ### 6. The Living Universe
 
 - Use spatially partitioned regions and population cohorts, preserving observed individuals and households across transitions. Move routine ticks and preview workloads to workers with incremental state transfer. Benchmark each scale before expanding.

@@ -44,6 +44,9 @@ test('education transfers a real skill, preserves stasis, resists HTML and repla
   const [a, b] = w.people.filter((p) => p !== person)
   a.age = b.age = 7 * YEAR
   b.frozen = true
+  // Whether a child already knows some farming varies from world to world.
+  a.life!.skills = {}
+  b.life!.skills = {}
   person!.name = '<script>alert(1)</script>'
   person!.life!.skills.Farmer = 0.85
   cast(ctx, 'Name a teacher')

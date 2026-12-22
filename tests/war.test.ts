@@ -24,8 +24,12 @@ const content: Reading = {
 function calm() {
   const w = structuredClone(root)
   const [v, u] = w.villages
-  u.x = (v.x + 22) % w.config.size
+  u.x = (v.x + 15) % w.config.size
   u.z = v.z
+  // Good land between them, whatever this world has there, so that their claims can meet.
+  for (const t of w.tiles)
+    if (Math.abs(t.z - v.z) < 24)
+      Object.assign(t, { h: 3, river: false, fertility: 0.7, moisture: 0.5, food: 30, biome: 'grass' })
   for (const t of [v, u]) Object.assign(t, { food: 2000, wealth: 200, government: 'Council' })
   for (const p of w.people) Object.assign(p, { felt: { ...content }, faith: 0, creed: Array(8).fill(0) })
   territoryDay(w)
@@ -45,6 +49,8 @@ test('nobody wants a war without a reason, and each reason moves people on its o
   assert.ok(hungry.support() > 0.5)
   // The same hunger beside an equally empty granary is no reason to attack it.
   hungry.u.food = 5
+  // Between equals land must be badly wanted to be worth the risk: they are crowded as well.
+  each(hungry.men(hungry.v), (p) => (p.felt!.Shelter = 0.1))
   assert.ok(hungry.support() > 0.5, 'both still want the land between them')
   hungry.v.society!.rivals = []
   assert.ok(hungry.support() < 0.5)

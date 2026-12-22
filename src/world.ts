@@ -59,7 +59,8 @@ export function generate(w: World) {
     for (let x = 0; x < n; x++) {
       const u = ((x - c) * cos - (z - c) * sin) * side,
         v = (x - c) * sin + (z - c) * cos
-      const rough = field(x, z, 4) * 1.4 + field(x, z, 2) * 0.72
+      // Nothing finer than a few tiles, which would only be static.
+      const rough = field(x, z, 6) * 1.35 + field(x, z, 3.5) * 0.5
       const coast = Math.min(
         radius - Math.hypot(u * 0.94, v * 1.06) + field(x, z, 10) * n * 0.115 + rough * 1.36,
         Math.min(x, z, n - 1 - x, n - 1 - z) * 1.75 - 0.5
@@ -84,7 +85,7 @@ export function generate(w: World) {
         Math.sin(v * 0.29 + phase) * 2.2 +
         Math.cos(v * 0.56) * 0.72 -
         Math.max(0, v - 7) * 0.45
-      const d = Math.abs(u - channel) + field(x, z, 2) * 0.25
+      const d = Math.abs(u - channel) + field(x, z, 4) * 0.25
       const width = clamp(0.9 + v * 0.03 + field(x, z, 7) * 0.3, 0.78, 2)
       const river = v > -radius * 0.56 && d < width && coast >= 0
       if (river) h = 0

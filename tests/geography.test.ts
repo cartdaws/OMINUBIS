@@ -121,3 +121,44 @@ test('opening world has separate settled continents, inland water and seven land
   const outlets = new Set(w.tiles.filter((t) => t.h < 0).map((t) => connected.ids[t.z * n + t.x]))
   assert.ok(streams.every((t) => t.h === 0 && outlets.has(connected.ids[t.z * n + t.x])))
 })
+
+test('land is whole: no specks, trenches or teeth, and every river finds its way to the sea', () => {
+  for (const [seed, size] of [
+    ['Elysium', 384],
+    ['Aurora', 384],
+    ['Rain shadow', 256],
+    ['Halcyon', 512],
+  ] as const) {
+    const w = createWorld({ ...planetDefaults, seed, size, population: 144 })
+    const at = (t: Tile, dx: number, dz: number) => tile(w, { x: t.x + dx, z: t.z + dz })
+    const around = (t: Tile) =>
+      [at(t, 1, 0), at(t, -1, 0), at(t, 0, 1), at(t, 0, -1)].filter((q): q is Tile => !!q)
+    const land = w.tiles.filter((t) => t.h > 0)
+    for (const kind of [(t: Tile) => t.h > 0, (t: Tile) => t.h <= 0])
+      assert.equal(regions(w, kind).sizes.filter((n) => n < 5).length, 0, seed + ' has specks')
+    // A tile above or below all of its neighbours is a tooth.
+    const teeth = land.filter((t) => {
+      const q = around(t)
+      return q.length === 4 && (q.every((o) => o.h < t.h) || q.every((o) => o.h > t.h))
+    })
+    assert.ok(teeth.length < land.length * 0.002, seed + ' teeth ' + teeth.length)
+    // Rivers lie in valleys, wander, and widen, instead of being cut straight through high ground.
+    const river = w.tiles.filter((t) => t.river)
+    assert.ok(river.length > 60, seed + ' river tiles ' + river.length)
+    const walled = river.filter((t) => around(t).some((q) => q.h >= 3))
+    assert.ok(walled.length < river.length * 0.08, seed + ' walled ' + walled.length)
+    const wet = regions(w, (t) => t.h <= 0)
+    const seas = new Set(w.tiles.filter((t) => t.h < 0).map((t) => wet.ids[t.z * size + t.x]))
+    assert.ok(
+      river.every((t) => seas.has(wet.ids[t.z * size + t.x])),
+      seed + ' has a stranded river'
+    )
+    // Towns stand on dry ground.
+    for (const v of w.villages) {
+      let water = 0
+      for (let dz = -5; dz <= 5; dz++)
+        for (let dx = -5; dx <= 5; dx++) if ((at(v as never, dx, dz)?.h ?? 0) <= 0) water++
+      assert.equal(water, 0, `${seed} ${v.name} has water in it`)
+    }
+  }
+})

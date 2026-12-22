@@ -323,7 +323,7 @@ function toadstools(b: Blocks, x: number, y: number, z: number, rand: () => numb
 
 function biomeSurface(t: Tile, r: number, snow: boolean) {
   const sand = t.h === 1
-  const rock = t.h > 7 && t.h + r * 2 > 8
+  const rock = t.h > 7
   if (snow || t.biome === 'ice') return tint(t.biome === 'ice' ? 0xd7f4ff : 0xeffbff, 0.91 + 0.1 * r)
   if (sand)
     return tint(
@@ -402,7 +402,7 @@ function patch(
       const snow =
         t.biome === 'ice' ||
         localTemperature(w, t.h, z) < 0 ||
-        t.h > 10 + rand() * 2 + Math.max(0, w.temperature - 19) * 0.25
+        t.h > 10.6 + rand() * 0.5 + Math.max(0, w.temperature - 19) * 0.25
       const c = surface(w, t, overlay, rand(), snow)
       const neighbors = axes.map(([dx, dz]) => tile(w, { x: x + dx, z: z + dz }))
       const heights = neighbors.map((q) => Math.max(0, q?.h ?? 0))
@@ -497,7 +497,7 @@ function patch(
         const a = rand() * 0.6 + 0.14
         b.add(x, y, z, a, 0.045, 0.13, 0xf8ca72)
         b.add(x - 0.06, y, z + 0.15, a * 0.58, 0.036, 0.07, 0xffdc87)
-      } else if (rand() < 0.09 || t.h > 8) {
+      } else if (rand() < (t.h > 8 ? 0.2 : 0.09)) {
         const s = rand() * (t.h > 6 ? 0.63 : 0.27) + 0.09
         b.add(
           x - 0.2,

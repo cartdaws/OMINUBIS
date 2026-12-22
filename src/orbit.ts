@@ -280,7 +280,8 @@ export class Orbit {
     u.opacity.value = 1 - detail
     const sun = u.sun.value
     sun.set(-0.55, 0.55, 0.69).normalize()
-    if (night) sun.applyAxisAngle(new T.Vector3(0, 1, 0), (this.daytime - 0.5) * tau)
+    // At noon it shines from behind the viewer, at midnight from behind the globe.
+    if (night) sun.applyAxisAngle(new T.Vector3(0, 1, 0), (this.daytime - 0.4) * tau)
     this.towns!.visible = flatten < 0.02
     this.towns!.material.uniforms.sun.value.copy(sun)
     this.towns!.material.uniforms.time.value = clock

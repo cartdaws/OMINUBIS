@@ -108,6 +108,13 @@ function circumstances(w: World, phrase: string) {
   v.wealth += 500
   v.tech = [...new Set([...v.tech, 'Agriculture', 'Husbandry', 'Milling', 'Masonry'])]
   if (/^Teach|^Domesticate|^Reveal medicinal|^Reveal metallurgy|^Invent/.test(phrase)) v.tech = []
+  // Not every world has ice on land.
+  if (/^Melt the ice/.test(phrase))
+    for (const t of w.tiles)
+      if (t.h > 0 && w.villages.every((q) => Math.abs(q.x - t.x) + Math.abs(q.z - t.z) > 30))
+        t.biome = 'ice'
+  // Whichever town becomes the ally has something left to learn.
+  if (/Share knowledge/.test(phrase)) for (const t of w.villages) if (t !== v) t.tech = ['Agriculture']
   if (/election/.test(phrase)) {
     delete v.leader
     delete v.politics!.ballots
