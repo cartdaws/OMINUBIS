@@ -15,6 +15,8 @@ export class Orbit {
   private shell = new T.Mesh(new T.BufferGeometry(), globeMaterial())
   private banks?: ReturnType<typeof clouds>
   private sun = new T.DirectionalLight(0xfff3dc, 2)
+  /** The world's time of day, 0 to 1. Noon lights the face turned toward the viewer. */
+  daytime = 0.5
   private atmosphere = new T.Mesh(
     new T.PlaneGeometry(3, 3),
     new T.ShaderMaterial({
@@ -247,7 +249,7 @@ export class Orbit {
     u.opacity.value = 1 - detail
     const sun = u.sun.value
     sun.set(-0.55, 0.55, 0.69).normalize()
-    if (night) sun.applyAxisAngle(new T.Vector3(0, 1, 0), (clock * tau) / 80)
+    if (night) sun.applyAxisAngle(new T.Vector3(0, 1, 0), (this.daytime - 0.5) * tau)
     this.sun.position.copy(sun).multiplyScalar(5)
     this.banks!.visible = overlay === 'none' && flatten < 0.45
     this.banks!.material.opacity = 1 - ramp(0, 0.45, flatten)

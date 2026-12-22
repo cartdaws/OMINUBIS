@@ -619,6 +619,14 @@ function stride(
 export const ground = (w: World) => grounds(w)
 /** Whether a point lies inside a building, where nobody can stand. */
 export const occupied = (w: World, p: Point) => wall(grounds(w), at(w, p))
+/** Where a figure on screen may step: inside the world and outside every house lot. */
+export function standing(w: World) {
+  const g = grounds(w)
+  return (p: Point) => {
+    const k = at(w, p)
+    return k >= 0 && !wall(g, k)
+  }
+}
 // Rebuilt only when buildings, roads or terrain change. The key reads every building and road
 // so that no change can be missed, however it was made.
 const grounded = new WeakMap<World, { key: string; ground: Ground }>()

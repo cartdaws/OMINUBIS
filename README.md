@@ -90,7 +90,7 @@ Drag to rotate. Tap a village label to land, or choose a tile and select **Explo
 
 1. Select a landing area or leave the first settlement as the default. Open **People → Species** or type **Create a new species**. Set appearance, body traits, founder count and inherited gene means. Watch estimated adult ration needs change as you adjust speed, sleep, stature and temperature adaptation.
 2. Choose **Preview creation** to compare two simulated futures. Confirm to meet a founder. Use **Genes** to inspect their actual values, which may differ from your founder means.
-3. Choose **Track**. Return through **People → Tracked lives** and select **Family tree**. Choose relatives to navigate between generations and select the dark card to inspect someone. Tracking is stored with that timeline. Search also accepts species names.
+3. Choose **Track**. Return through **People → Tracked lives** and select **Family tree**. Choose relatives to navigate between generations and select the lit card to inspect someone. Tracking is stored with that timeline. Search also accepts species names.
 4. A species needs an unrelated pair of its own kind to reproduce. This build can introduce each new species once. Choose several founders for a longer experiment. All species share human developmental stages.
 
 
@@ -98,7 +98,7 @@ Drag to rotate. Tap a village label to land, or choose a tile and select **Explo
 
 1. Click **Aetheria** in the upper left, choose **New world**, then **Empty**. Enter the seed **Elysium** and keep the other defaults. Choose **Create world**.
 2. Pause with **Space**. Type **Spawn two humans**, review the forecast, then choose **Confirm**. The **First pair** creation preset is another way to start, with a small reserve of provisions.
-3. Press **3** for 25× speed, or tap the date to advance a year. Check **History** for partnerships, discoveries, construction and births. Click an event or use **People** to follow one resident.
+3. Press **4** for one day per second, or tap the date to advance a year. Check **History** for partnerships, discoveries, construction and births. Click an event or use **People** to follow one resident.
 4. As the children grow up, introduce unrelated people. Siblings, half siblings and parents cannot become partners in this model. Without newcomers the lineage can end.
 
 ### Compare two histories
@@ -118,7 +118,7 @@ Drag to rotate. Tap a village label to land, or choose a tile and select **Explo
 | Inspect or target | Click land, buildings, people or village labels. Use People to search by name, species, occupation or temperament. |
 | Follow a resident | Select a person and choose Follow. Drag to stop following. |
 | Issue a command | Press / or use the bottom text field. Write it your own way: **place a town**, **make it snow**, **kill everyone in Eldenwood** and **skip 10 years** all work, spelling slips included. The preview says how it was understood, and suggestions appear while you type. Powers lists every domain and can be searched. Add a place or person to aim, as in **Open a school in Eldenwood**. Edit, confirm or cancel each preview. |
-| Pause or change speed | Space toggles pause. 1, 2 and 3 select normal, 5× and 25×. Tap the date for skips and rewind. |
+| Pause or change speed | Space toggles pause. Keys 1 to 5, or the buttons beside the dial, run one second, minute, hour, day or week of game time each second. 1s is real time. Tap the date for skips and rewind. |
 | Close a panel and clear focus | Esc closes the panel. A second Esc clears the selection. |
 | Maps and statistics | Layers shows wild food, moisture and fertility. World includes trend charts and settlement navigation. |
 | Settings | Gear for rendering quality, day/night lighting, names and sound. Audio is opt-in. |

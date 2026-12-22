@@ -8,6 +8,7 @@ import { Sea } from './sea'
 import { Orbit } from './orbit'
 import { Radiance } from './radiance'
 import { localRainfall, localTemperature } from './sim'
+import { DAY, clockOf } from './ui'
 
 const { Vector2, Vector3, Vector4, Quaternion, Matrix4, Spherical, Box3, Sphere, Raycaster } = T
 CameraControls.install({
@@ -35,7 +36,11 @@ export class Scene {
   private sky = new Sky()
   private sea = new Sea()
   private radiance = new Radiance()
-  nightCycle = false
+  /** Light follows the world's clock. */
+  nightCycle = true
+  /** Game seconds per real second. */
+  rate = 1
+  private sunHeight = 1
   private terrain = new Terrain()
   private props = new Props(this.scene, this.camera)
   private ray = new T.Raycaster()
@@ -256,6 +261,9 @@ export class Scene {
     }
     dt = clamp(dt, 0, 0.5)
     if (!paused) this.clock += dt
+    // Faster than an hour a second, days would flicker. The light holds at noon instead.
+    const steady = !this.nightCycle || this.rate >= DAY
+    this.orbitView.daytime = steady ? 0.5 : clockOf(w) / DAY
     const path = this.orbitView.path
     let changed: boolean
     if (w.config.planet) {
@@ -321,7 +329,11 @@ export class Scene {
     this.weather +=
       ((localRainfall(w, this.center.x, this.center.z) ? 1 : 0) - this.weather) * Math.min(1, dt * 3)
     this.light += (1 - 0.1 * this.weather - 0.06 * (1 - Math.cos(phase)) - this.light) * dt
-    const sunHeight = this.nightCycle ? Math.cos((this.clock * Math.PI) / 40) : 1
+    // Noon at the top of the sky, midnight below the world.
+    const noon = (clockOf(w) / DAY - 0.5) * 2 * Math.PI
+    const aim = this.rate >= DAY || !this.nightCycle ? 1 : Math.cos(noon)
+    this.sunHeight += (aim - this.sunHeight) * Math.min(1, dt * 3)
+    const sunHeight = this.sunHeight
     const darkness = clamp(0.46 - 1.12 * sunHeight)
     this.sun.intensity = 2.15 * this.light * (1 - 0.49 * darkness)
     this.ambient.intensity = 1.82 * this.light * (1 - 0.31 * darkness)
@@ -335,7 +347,8 @@ export class Scene {
     const sx = local ? Math.round(local.x) : n / 2,
       sz = local ? Math.round(local.z) : n / 2
     this.sun.target.position.set(sx, 0, sz)
-    this.sun.position.set(sx - 40, 56, sz + 18)
+    const sweep = this.nightCycle && this.rate < DAY ? Math.sin(noon) : 0
+    this.sun.position.set(sx - 40 + 46 * sweep, 12 + 44 * Math.max(0.2, sunHeight), sz + 18)
     const extent = local ? 42 : Math.ceil(n * 0.65)
     const lens = this.sun.shadow.camera
     if (lens.right !== extent) {
@@ -357,6 +370,7 @@ export class Scene {
       this.level,
       this.camera
     )
+    this.props.rate = this.rate
     this.props.update(w, Math.min(dt, 0.12), paused, this.level, this.center, selection, darkness)
     this.updateRain(w)
     const glow = w.presence
@@ -378,10 +392,12 @@ export class Scene {
           : selection?.point
     this.ring.visible = !!item
     if (item) {
+      const figure = selection?.person ? this.props.where(selection.person) : undefined
       const s = selection?.person ? 0.46 : selection?.building ? 1.65 : 0.8
       this.ring.scale.setScalar(Math.max(0.62 / this.level, s))
-      const x = w.config.planet ? item.x + n * Math.round((this.center.x - item.x) / n) : item.x
-      this.ring.position.set(x, this.ground(item) + 0.055, item.z)
+      const spot = figure ?? item
+      const x = w.config.planet ? spot.x + n * Math.round((this.center.x - spot.x) / n) : spot.x
+      this.ring.position.set(x, this.ground(spot) + 0.055, spot.z)
     }
     this.render.render(this.scene, this.camera)
     if (this.inOrbit) this.orbitView.render(w, this.render, this.clock, this.overlay, this.nightCycle)

@@ -92,6 +92,8 @@ Version 0.4.1 added everyday wording for commands, suggestions while typing, and
 
 Version 0.4.2 closed gaps left in earlier milestones. Adults now weigh whether to go to war, and towns remember what the last war cost. Towns prepare for hunger after living through it. Rations are uneven in a shortage, and groups leave towns that keep going hungry. Oxygen can differ by region, and founders can be added to a species that already exists.
 
+Version 0.4.4 puts time on a real clock. At the slowest speed one game second passes each real second, and the faster speeds run a minute, an hour, a day or a week each second. The simulation still steps once a day, at midnight. Between steps each figure walks the day's route at an even pace and runs errands near it at walking speed, sleeps at night, and day and night follow the clock. The interface was redrawn again as a night instrument, with engraved hairlines, starlight accents and a day dial, after the paper look was found dull.
+
 Version 0.4.3 gives people real pathfinding. They walk around buildings, cliffs and open water, prefer roads and bridges, and walk out of lots that were built around them. The interface was redrawn in ink on paper with one lapis accent, line icons in place of the painted tool pictures, and Instrument Sans and Instrument Serif in place of Inter and Cinzel. Element ids and actions are unchanged.
 
 ### 5. Eternity

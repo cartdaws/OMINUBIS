@@ -21,8 +21,9 @@ import { createWorld, advance, localRainfall } from './sim'
 import { Scene } from './scene'
 import { Sound } from './sound'
 import { errand, suggest } from './phrasing'
-import { hud, quick } from './hud'
-import { $, btn, ib, icon, escape as e, title, num, date, food, faith, type Icon } from './ui'
+import { hud, quick, speeds } from './hud'
+import { $, btn, ib, icon, escape as e, title, num, date, food, faith, clockOf, hour, DAY } from './ui'
+import type { Icon } from './ui'
 import * as panels from './panels'
 import { faith as faithPage, faiths } from './divinityUI'
 import { powerList, type Page, type TownTab } from './civilizationUI'
@@ -32,11 +33,11 @@ import { domainOf, lookup } from './powers'
 import type { SkipProgress } from './worker'
 
 /** Bump this to show the note about new features once more. */
-const edition = '0.4.3'
+const edition = '0.4.4'
 let w = createWorld(defaults),
+  /** Game seconds per real second. One is real time. */
   speed = 1,
-  lastSpeed = 1,
-  elapsed = 0
+  lastSpeed = 1
 let selection: Selection = {},
   following = false,
   page = '',
@@ -105,7 +106,6 @@ function replace(next: World, reset = true) {
   selection = {}
   following = false
   w = next
-  elapsed = 0
   if (reset) {
     checkpoints = []
     mark()
@@ -127,7 +127,6 @@ function resetLabels() {
 function speedTo(s: number) {
   speed = s
   if (s) lastSpeed = s
-  elapsed = 0
   refresh()
 }
 /** Rebuilding a panel under a finger loses the tap, and stops a swipe halfway. */
@@ -138,15 +137,28 @@ for (const type of ['pointerup', 'pointercancel'])
 panel.addEventListener('pointerdown', () => (pressed = true))
 panel.addEventListener('scroll', () => (scrolled = performance.now()), { passive: true })
 const handled = () => pressed || panel.matches(':active') || performance.now() - scrolled < 400
+let weather = '',
+  shown = ''
+/** The hour on the dial moves every frame; the rest of the interface waits for the day. */
+function tick() {
+  const s = clockOf(w)
+  const text = hour(s, speed <= 60) + weather
+  if (text === shown) return
+  shown = text
+  $('#hour').textContent = text
+  $('#hand').setAttribute('transform', `rotate(${((s / DAY) * 360 + 180).toFixed(1)} 22 22)`)
+  document.body.classList.toggle('night', (s < 6 * 3600 || s >= 18 * 3600) && speed < DAY)
+}
 function refresh() {
   if (w.villages.length !== document.querySelectorAll('#labels .pin').length) resetLabels()
   $('#camera [data-do="globe"]').hidden = !w.config.planet
   $('#worldName').textContent = w.config.name
   const season = Math.floor((w.day % 120) / 30)
   const rain = scene.inOrbit ? w.raining : localRainfall(w, scene.center.x, scene.center.z)
-  const sun = (['Sprout', 'Sun', 'Leaf', 'Snowflake'] as Icon[])[season]
-  $('#date').innerHTML =
-    `${icon(rain ? 'CloudRain' : sun, 23)}<span>${date(w.day)}<small>${['Spring', 'Summer', 'Autumn', 'Winter'][season]}${rain ? ' · Precipitation' : ''}</small></span>`
+  $('#day').textContent = date(w.day)
+  weather = ` · ${['Spring', 'Summer', 'Autumn', 'Winter'][season]}${rain ? ' · Rain' : ''}`
+  shown = ''
+  tick()
   $('#population').textContent = num(w.people.length)
   if (!input.value) offers()
   $('#food').textContent = num(food(w))
@@ -165,7 +177,7 @@ function refresh() {
   const badge = $('#badge')
   badge.hidden = !!modal || (speed === 1 && scene.overlay === 'none')
   badge.textContent = [
-    speed === 0 ? 'Paused' : speed === 1 ? '' : speed + '×',
+    speed === 0 ? 'Paused' : speed === 1 ? '' : speeds.find(([s]) => s === speed)?.[2],
     scene.overlay === 'none'
       ? ''
       : scene.overlay + (scene.overlay === 'moisture' ? ' · red to blue' : ' · red to green'),
@@ -321,9 +333,9 @@ function show(name: string) {
  ${btn('labels', hideLabels ? 'Show village names' : 'Hide village names', 'MapPin', 'line')}
  ${btn('audio', sound.enabled ? 'Mute audio' : 'Enable audio', sound.enabled ? 'Volume2' : 'VolumeX', 'line')}
  <h3>How to play</h3><p>Drag to turn the planet. Select a settlement to visit, or double-click the globe to land. Use G to return to orbit. Scroll or pinch to zoom. Right-drag or rotate with two fingers to orbit. Select land, a building or a person to inspect it.</p>
- <p>Space pauses time. Use 1, 2, 3 for speed, Q and E to orbit, / for commands and Esc to close. Tap the date to travel through time.</p>
+ <p>Space pauses time. Keys 1 to 5 run one second, minute, hour, day or week each second. Q and E to orbit, / for commands and Esc to close. Tap the date to travel through time.</p>
  <p>Commands use a local vocabulary. Choose Powers to browse every domain. You can name a place or person, as in “Open a school in Eldenwood”. Save branches from the world name menu.</p>
- ${btn('worlds', 'Worlds & saves', 'Save', 'line')}<small>OMINUBIS · Divinity 0.4.3</small>`,
+ ${btn('worlds', 'Worlds & saves', 'Save', 'line')}<small>OMINUBIS · Divinity 0.4.4</small>`,
         true
       )
       break
@@ -873,27 +885,29 @@ window.addEventListener('keydown', (ev) => {
     ev.preventDefault()
     act('pause')
   }
-  if ('123'.includes(ev.key)) speedTo([1, 5, 25][+ev.key - 1])
+  if ('12345'.includes(ev.key)) speedTo(speeds[+ev.key - 1][0])
   if (ev.key.toLowerCase() === 'g') void act('globe')
   if (ev.key === 'q' || ev.key === 'e') scene.orbit(ev.key === 'q' ? -0.5 : 0.5)
 })
 $('#scene').addEventListener('pointerdown', () => (following = false))
 replace(w)
 let last = performance.now(),
-  lastUi = 0
+  lastUi = 0,
+  lastTick = 0
 function frame(now: number) {
   const dt = Math.max(0, Math.min(1, (now - last) / 1000))
   last = now
   const paused = modal || !speed
   if (!paused) {
-    elapsed += speed * dt * 0.65
-    const ticks = Math.floor(elapsed)
+    // Time runs in seconds. The world takes its daily step each midnight.
+    const clock = clockOf(w) + speed * dt
+    const ticks = Math.floor(clock / DAY)
+    w.clock = clock - ticks * DAY
     if (ticks) {
       const prev = Math.floor(w.day / 30)
-      elapsed -= ticks
       advance(w, ticks)
       if (Math.floor(w.day / 30) > prev) mark()
-      if (now - lastUi > 160 || speed === 1) {
+      if (now - lastUi > 160 || speed < DAY) {
         refresh()
         // Checking every power is only worth repeating when the player asks.
         if (page !== 'powers') results()
@@ -901,8 +915,13 @@ function frame(now: number) {
       }
     }
   }
+  if (now - lastTick > 90) {
+    tick()
+    lastTick = now
+  }
   const p = following && position()
   if (p) scene.focus(p)
+  scene.rate = speed
   scene.update(w, dt, paused, selection)
   labels()
   sound.update(w, scene.center, scene.level)

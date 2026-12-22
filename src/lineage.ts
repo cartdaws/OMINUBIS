@@ -156,7 +156,7 @@ export function family(w: World, id: number): string {
   return (
     head +
     `<div class="kin-controls">${btn('tracked', 'Tracked lives', 'Eye', 'chip')}${pin(w, id)}</div>
-    <p>Choose a relative to follow their branch. Open the dark card to inspect ${e(who.name)}.</p>
+    <p>Choose a relative to follow their branch. Open the lit card to inspect ${e(who.name)}.</p>
     <div class="kin-metrics"><div><b>${num(total)}</b><small>${total === 1 ? 'Descendant' : 'Descendants'}</small></div><div><b>${num(alive)}</b><small>Living</small></div><div><b>${num(depth)}</b><small>${depth === 1 ? 'Generation' : 'Generations'}</small></div></div>
     ${branches ? `<div class="kin-parents">${branches}</div>` : '<small class="kin-origin">No recorded parents</small>'}
     <div class="kin-pair">${node(id, 'Inspect', true)}${partner ? node(partner, living.has(id) ? 'Partner' : 'Partner at death') : ''}</div>

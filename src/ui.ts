@@ -160,6 +160,12 @@ export const eventIcons: Record<EventKind, Icon> = {
   love: 'Heart',
   nature: 'Sprout',
 }
+export const DAY = 86400
+/** Seconds since midnight. Worlds saved before the clock existed wake at eight. */
+export const clockOf = (w: World) => w.clock ?? 8 * 3600
+const two = (n: number) => String(Math.floor(n)).padStart(2, '0')
+export const hour = (s: number, seconds = false) =>
+  two(s / 3600) + ':' + two((s / 60) % 60) + (seconds ? ':' + two(s % 60) : '')
 export const date = (d: number) => `Year ${1 + Math.floor(d / 120)} · Day ${1 + (d % 120)}`
 export const num = (n: number) => Math.round(n).toLocaleString('en-US')
 export const food = (w: World) => w.villages.reduce((n, v) => n + v.food, 0)

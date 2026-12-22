@@ -136,7 +136,7 @@ export function news() {
   ]
   return (
     title('New things to try', 'Feather') +
-    '<p>Type what you want in your own words. “Place a town”, “make it snow” and “skip 10 years” all work, and spelling slips are fine. You always see a preview first.</p><p>People now find their way: they walk around houses, take the ramp instead of the cliff, keep to roads and cross water only on bridges. The interface has a new, quieter look.</p><p>Towns decide for themselves whether to go to war, and remember what it cost them. Open a town to see why.</p>' +
+    '<p>Type what you want in your own words. “Place a town”, “make it snow” and “skip 10 years” all work, and spelling slips are fine. You always see a preview first.</p><p>Time now runs on a real clock. At 1s a second passes each second and people walk at their own pace all day; 1m, 1h, 1d and 1w run faster. The dial shows the hour, and night falls when it should.</p><p>People find their way around houses, cliffs and water, keep to roads and cross only on bridges.</p><p>Towns decide for themselves whether to go to war, and remember what it cost them. Open a town to see why.</p>' +
     tries
       .map(
         ([say, name, about]) =>
@@ -153,7 +153,7 @@ export function graph(w: World, k: 'population' | 'food' | 'faith' = 'population
   const points = values
     .map((v, i) => `${(300 * i) / (values.length - 1)},${58 - ((v - min) / (max - min)) * 54}`)
     .join(' ')
-  return `<svg viewBox="0 0 300 60" class="plot" aria-label="${e(k)} from ${num(values[0])} to ${num(values.at(-1)!)}"><polygon points="0,60 ${points} 300,60" fill="#2b41d614"/><polyline points="${points}" fill="none" stroke="#2b41d6" stroke-width="1.6"/></svg><small>Last ${(values.length - 1) * 5} days · Range ${num(Math.min(...values))} to ${num(Math.max(...values))}</small>`
+  return `<svg viewBox="0 0 300 60" class="plot" aria-label="${e(k)} from ${num(values[0])} to ${num(values.at(-1)!)}"><polygon points="0,60 ${points} 300,60" fill="#b9d3ff1a"/><polyline points="${points}" fill="none" stroke="#b9d3ff" stroke-width="1.6"/></svg><small>Last ${(values.length - 1) * 5} days · Range ${num(Math.min(...values))} to ${num(Math.max(...values))}</small>`
 }
 const residents = (w: World, id: number) => w.people.filter((p) => p.village === id)
 const personName = (w: World, id: number) =>

@@ -1,6 +1,6 @@
 # OMINUBIS · Divinity verification
 
-These checks use the 0.4.3 code on a Windows 11 desktop (AMD Ryzen 3 5300G, 8 threads) with Node 26.13.1 and Chrome in headless software rendering. The [Genesis island capture](../screenshots/island.jpg) is retained for comparison.
+These checks use the 0.4.4 code on a Windows 11 desktop (AMD Ryzen 3 5300G, 8 threads) with Node 26.13.1 and Chrome in headless software rendering. The [Genesis island capture](../screenshots/island.jpg) is retained for comparison.
 
 ## Reproduce the checks
 
@@ -9,7 +9,7 @@ Run `npm ci` and `npm run build` from the source directory. For the browser and 
 | Check | Result |
 | --- | --- |
 | `npm run build` | Passed strict type checking and production bundling. |
-| `npm test` | 209 passed, zero failed. |
+| `npm test` | 212 passed, zero failed. |
 | `npm run test:society` | Passed. Counts every catalog power in the Powers panel, searches and enacts one, reads all four town reports and a resident's needs, grants flight, ends hunger, declares war and creates a world with changed human nature. |
 | `npm run test:divinity` | Passed. Lifts a regional decree, proclaims a teaching, reads a doctrine, takes a mortal body, speaks, manifests, and checks that all six tools fit five screen sizes. |
 | `npm run test:phrasing` | Passed at 390×780 and 1440×900. Types “place a town”, a misspelled command and one that makes no sense, follows a suggestion, and skips a year in words. |
@@ -17,7 +17,7 @@ Run `npm ci` and `npm run build` from the source directory. For the browser and 
 | `npm run test:life` | Passed at 1180×820 and 390×844. |
 | `npm run test:storage` | Passed. Legacy island and planetary snapshots matched uninterrupted play after worker time skips. |
 | `npm run standalone` then `npm run test:standalone` | Passed offline with no external requests. |
-| `npm run test:render` | Passed at about 5 FPS on software rendering. |
+| `npm run test:render` | Passed at 3.4–5.5 FPS on software rendering, depending on view and quality. Zoomed into a town, 0.4.4 drew 2.5 frames a second against 2.6–3.0 for 0.4.3; the light circling the command bar costs about 8% of that. |
 | `npm run bench` | See [measurements](Simulation.md#performance). |
 | `npm run lab`, `npm run placebo` | See [experiments](Simulation.md#experiments-with-human-nature). |
 | `crowding.ts`, `rescue.ts` | Both completed with the outcome described below. |
@@ -65,6 +65,10 @@ Two older tests changed on purpose. One expected a timed end to disease to be re
 `tests/divinity.test.ts` also checks that thin air over one region harms only the people there and ends on time, and that founders can join an existing species.
 
 Two faults behind the earlier peace were found and fixed: trust between towns rose forever, so no quarrel could last, and storehouses ignored how much people eat. Famine used to kill whole towns within days of each other because everyone received an identical ration. The scarcity test was rewritten on purpose, because people now work their way out of a shortage that used to be fatal. Since 0.4.3 it holds the average number of survivors to at least 15 and every single town to at least 8. Before gatherers learned to choose patches they can reach, one world at war kept only 11 people and the mean over eight worlds fell to 22. With that fixed, the eight worlds average 25.3 survivors at war and 26.5 with an ally, against 24.8 and 26.1 in 0.4.2. Single worlds range from 13 to 40.
+
+## Time and motion
+
+`tests/clock.test.ts` checks how the clock reads, that new worlds wake at 07:00 and older saves at 08:00, and that the hour of day never changes the simulation. Screenshots of one town a moment apart, at real time and at one hour and one day per second, showed figures in new places each time and lit windows at night. These were checked by eye. No test measures the motion on screen.
 
 ## Walking
 

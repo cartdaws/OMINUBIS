@@ -159,6 +159,8 @@ export type World = {
   tracked?: number[]
   config: Config
   day: number
+  /** Seconds since midnight. The simulation steps whole days at midnight; the hours between are lived on screen. */
+  clock?: number
   rng: number
   nextId: number
   tiles: Tile[]

@@ -19,6 +19,7 @@ export function createWorld(config: Config): World {
   const w: World = {
     config: { ...config },
     day: 0,
+    clock: 7 * 3600,
     rng: hash(config.seed),
     nextId: 1,
     tiles: [],

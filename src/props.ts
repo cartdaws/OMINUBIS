@@ -13,6 +13,8 @@ import {
   type Selection,
   type Building,
 } from './model'
+import { standing } from './people'
+import { DAY, clockOf } from './ui'
 
 const beam = 0x653923,
   bark = 0x9b5930,
@@ -164,8 +166,31 @@ type Walker = {
   angle: number
   stride: number
   lift?: number
-  /** Where the person has stood each day since the figure last caught up, oldest first. */
+  /** Where the person has stood each day since the anchor last caught up, oldest first. */
   trail?: { x: number; z: number }[]
+  /** The spot the day's simulation put them, walked toward across the day. */
+  ax?: number
+  az?: number
+  /** The errand of the moment: an offset from the anchor, and which leg of the day it belongs to. */
+  leg?: number
+  ox?: number
+  oz?: number
+  asleep?: boolean
+}
+/** Walking pace in tiles per game second. A figure is about 1.7 m tall, so a tile is about 2.4 m. */
+const PACE = 0.55
+/** How far people wander from their simulated spot while they work, by what they are doing. */
+const roam: Record<string, number> = {
+  Building: 0.9,
+  Praying: 0.7,
+  Talking: 0.8,
+  Farming: 1.6,
+  Gathering: 2.2,
+}
+const mix = (a: number, b: number) => {
+  let h = Math.imul(a ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(b + 0x6b43a9b5, 0xc2b2ae35)
+  h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d)
+  return ((h ^ (h >>> 13)) >>> 0) / 4294967296
 }
 const sign = [-1, 1]
 
@@ -805,6 +830,9 @@ export class Props {
   private shallows = new Map<number, number>()
   private revision = ''
   private poses = new Map<number, Walker>()
+  /** Game seconds per real second, from the clock. */
+  rate = 1
+  private open: (p: Point) => boolean = () => true
   private visible = new Set<number>()
   private frustum = new T.Frustum()
   private projection = new T.Matrix4()
@@ -897,48 +925,94 @@ export class Props {
       stride: 0,
     }
     this.poses.set(id, pose)
-    // A figure retraces the places its person stood each day, so it follows the same way
-    // around walls and water. It strolls, hurries when fast time leaves it behind, and
-    // closes only a long gap, such as a skip, at once.
+    // The simulation moves people once a day, at midnight. On screen each person lives the
+    // day in between: an anchor walks the day's route around walls and water at an even
+    // pace, and the figure goes about its errands near the anchor, at walking pace in game
+    // time. Faster time means faster walking; a skip closes the gap at once.
     const trail = (pose.trail ??= [])
-    const end = trail[trail.length - 1] ?? pose
+    pose.ax ??= pose.x
+    pose.az ??= pose.z
+    const end = trail[trail.length - 1] ?? { x: pose.ax, z: pose.az }
     if (Math.abs(end.x - targetX) > 1e-6 || Math.abs(end.z - p.z) > 1e-6)
       trail.push({ x: targetX, z: p.z })
     let d = 0
-    for (let i = 0, a: { x: number; z: number } = pose; i < trail.length; a = trail[i++])
+    for (let i = 0, a = { x: pose.ax, z: pose.az }; i < trail.length; a = trail[i++])
       d += Math.hypot(trail[i].x - a.x, trail[i].z - a.z)
-    const walking = d > 0.009 && !p.frozen
-    if (dt === -1 || d > 6 || trail.length > 24) {
-      pose.x = targetX
-      pose.z = p.z
+    const game = dt === -1 ? 0 : dt * this.rate
+    if (d > 6 || trail.length > 24) {
+      pose.x = pose.ax = targetX
+      pose.z = pose.az = p.z
       trail.length = 0
+      d = 0
     } else {
-      let budget = Math.max(0.017, dt * Math.max(1.1, 3 * d))
+      // A day's distance takes about a day. Lagging further behind only makes the anchor quicker.
+      let budget = (game * Math.max(d, 0.3)) / DAY
       while (budget > 0 && trail.length) {
         const q = trail[0],
-          dx = q.x - pose.x,
-          dz = q.z - pose.z,
+          dx = q.x - pose.ax,
+          dz = q.z - pose.az,
           gap = Math.hypot(dx, dz)
-        if (gap > 1e-6) pose.angle = Math.atan2(dx, dz)
-        const moved = Math.min(gap, budget)
-        pose.stride += moved * 13
         if (gap <= budget) {
-          pose.x = q.x
-          pose.z = q.z
+          pose.ax = q.x
+          pose.az = q.z
           trail.shift()
         } else {
-          pose.x += (dx * moved) / gap
-          pose.z += (dz * moved) / gap
+          pose.ax += (dx * budget) / gap
+          pose.az += (dz * budget) / gap
         }
-        budget -= Math.max(moved, 1e-4)
+        budget -= Math.max(gap, 1e-6)
       }
+    }
+    // Nights are for sleep, unless this body never needs it.
+    const clock = clockOf(w)
+    const night = clock < 6 * 3600 || clock >= 22 * 3600
+    pose.asleep =
+      p.action === 'Sleeping' || (night && !w.noSleep && !p.noSleep && this.rate < DAY && !p.frozen)
+    // Errands change every few game seconds at real time, and every second or so when time runs fast.
+    const reach = pose.asleep || this.rate >= DAY ? 0 : (roam[p.action] ?? 1.5)
+    if (reach) {
+      const span = Math.max(12 + (id % 7) * 4, this.rate * 0.9)
+      const now = w.day * DAY + clock + mix(id, 7) * span
+      const leg = Math.floor(now / span)
+      if (leg !== pose.leg) {
+        pose.leg = leg
+        const a = mix(id, leg) * Math.PI * 2,
+          r = reach * (0.3 + 0.7 * mix(leg, id))
+        const q = { x: pose.ax + Math.sin(a) * r, z: pose.az + Math.cos(a) * r }
+        const here = height(w, { x: pose.ax, z: pose.az }),
+          there = height(w, q)
+        // Only to open ground on the same level, never into a house or the sea.
+        if (this.open(q) && Math.abs(there - here) < 1.1 && (there > 0 || here <= 0)) {
+          pose.ox = q.x - pose.ax
+          pose.oz = q.z - pose.az
+        } else if (mix(leg, 3) < 0.5) pose.ox = pose.oz = 0
+      }
+    } else pose.ox = pose.oz = 0
+    const gx = pose.ax + (pose.ox ?? 0),
+      gz = pose.az + (pose.oz ?? 0)
+    const dx = gx - pose.x,
+      dz = gz - pose.z,
+      gap = Math.hypot(dx, dz)
+    let walking = false
+    if (gap > 6) {
+      pose.x = gx
+      pose.z = gz
+    } else if (dt !== -1 && gap > 1e-4) {
+      // Walking pace in game time, capped so that fast time reads as hurry rather than a blur.
+      const speed = Math.max(Math.min(PACE * this.rate, 3.2), (d * this.rate * 1.5) / DAY)
+      const moved = Math.min(gap, speed * dt)
+      pose.x += (dx * moved) / gap
+      pose.z += (dz * moved) / gap
+      pose.angle = Math.atan2(dx, dz)
+      pose.stride += moved * 13
+      walking = moved > 1e-4
     }
     // Flight is only visible in motion. Swimmers sit low in the water.
     const move = movement(w, p)
     const ground = height(w, pose)
     const cell = tile(w, p)
     const aloft =
-      move.fly && (d > 0.25 || ground <= 0)
+      move.fly && (walking || ground <= 0)
         ? 1.15 + 0.12 * Math.sin(time * 3 + id)
         : cell && this.shallows.has(cell.z * w.config.size + cell.x)
           ? BED + 0.5 + 0.12 * Math.sin(time * 1.7 + id)
@@ -957,7 +1031,7 @@ export class Props {
     const skin = kind ? parseInt(kind.color.slice(1), 16) : skinColors[(id * 13) % skinColors.length],
       hair = years > 62 ? 0xbcb3a4 : hairColors[id % 7]
     const tunic = p.frozen ? 0x9de3ff : p.prophet ? ivory : clothColors[id % 9]
-    const sleep = p.action === 'Sleeping'
+    const sleep = !!pose.asleep
     b.at(x, y + (sleep ? 0 : Math.abs(sway) * 0.052), z, angle, scale, sleep ? scale * 0.55 : scale)
     if (detail) {
       for (const i of sign) {
@@ -1031,6 +1105,7 @@ export class Props {
       this.times.clear()
     }
     this.lod = level
+    this.open = standing(w)
     // Cache architecture around a coarse camera cell. Keep enough padding for
     // tilted views and shadows. Culling this batch avoids submitting distant cities.
     const n = w.config.planet ? w.config.size : 0
@@ -1142,6 +1217,10 @@ export class Props {
     this.tick = w.day
     this.live.finish()
     this.steam.finish()
+  }
+  /** Where a person's figure stands on screen, which may be a few steps from the simulated spot. */
+  where(id: number): Point | undefined {
+    return this.poses.get(id)
   }
   pick(ray: T.Raycaster): Selection | undefined {
     const w = this.world

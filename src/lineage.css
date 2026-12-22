@@ -32,7 +32,7 @@
 }
 .kin-metrics b {
   display: block;
-  color: var(--ink);
+  color: var(--light);
   font-weight: 620;
   margin: 3px 0;
 }
@@ -52,7 +52,7 @@
   border: 0;
 }
 .kin-metrics meter::-webkit-meter-optimum-value {
-  background: var(--lapis);
+  background: var(--star);
 }
 .kin-node {
   width: 100%;
@@ -63,7 +63,7 @@
   gap: 4px;
   flex-direction: column;
   text-align: center;
-  background: var(--sheet);
+  background: var(--well);
   line-height: 1.26;
 }
 .kin-node strong {
@@ -74,25 +74,26 @@
   font-size: 11px;
 }
 .kin-node small:first-child {
-  color: #2f7d43;
+  color: #8fdcaa;
 }
 .kin-node .i {
   margin-right: 4px;
   vertical-align: -2px;
 }
 .kin-node.kin-root {
-  border-color: var(--ink);
-  background: var(--ink);
-  color: var(--paper);
+  border-color: #b9d3ff8c;
+  background: var(--tint);
+  color: var(--light);
+  box-shadow: 0 0 18px #9fc1ff26;
 }
 .kin-root small {
-  color: #f5f3eeb3;
+  color: var(--light2);
 }
 .kin-root small:first-child {
-  color: #fbfaf6;
+  color: var(--star);
 }
 .kin-node:hover {
-  border-color: var(--ink);
+  border-color: var(--star);
 }
 .kin-parent {
   align-self: end;
@@ -125,7 +126,7 @@
   height: 10px;
   left: calc(25% - 2px);
   right: calc(25% - 2px);
-  border: solid var(--ink3);
+  border: solid var(--light3);
   border-width: 0 1px 1px;
   border-radius: 0 0 6px 6px;
 }
@@ -134,7 +135,7 @@
   top: 100%;
   left: 50%;
   height: 14px;
-  border-left: 1px solid var(--ink3);
+  border-left: 1px solid var(--light3);
 }
 .kin-parents::after {
   top: calc(100% + 10px);
@@ -162,7 +163,7 @@
 .kin-children::before {
   top: 0;
   bottom: 1px;
-  border-left: 1px solid var(--ink3);
+  border-left: 1px solid var(--light3);
 }
 .kin-branch {
   padding: 13px 0 0 16px;
@@ -172,17 +173,17 @@
   top: 30px;
   left: 0;
   width: 16px;
-  border-top: 1px solid var(--ink3);
+  border-top: 1px solid var(--light3);
 }
 .kin-leaves {
   padding: 8px 0 0 9px;
   margin-left: 12px;
-  border-left: 1px solid var(--ink3);
+  border-left: 1px solid var(--light3);
 }
 .kin-tracked {
   margin-bottom: 12px;
   padding: 0 10px;
-  background: var(--sheet);
+  background: var(--well);
   border-radius: 12px;
   border: 1px solid var(--rule);
 }
@@ -201,6 +202,6 @@
   margin-bottom: 6px;
 }
 .kin-tracked > .line {
-  color: var(--lapis);
+  color: var(--star);
   font-size: 12px;
 }
