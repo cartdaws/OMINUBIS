@@ -52,6 +52,8 @@ npm run dev               # then the browser suites below, against GAME_URL
 npm run standalone        # one-file build in release/OMINUBIS.html
 ```
 
+Scripts in `tools/` do all this with less trouble, for Git Bash on Windows: `unit.sh`, `serve.sh`, `browser.sh`, `fmt.sh`, `maps.sh` for whole-world maps, and `visual/` for photo tours, frame times and a random player. They work in a copy outside the repository, so editing never disturbs a run.
+
 Browser suites are `tests/*-browser.mjs`, `browser.mjs`, `standalone.mjs`, `render.mjs` and `storage.ts`. They need `CHROMIUM_PATH` and `GAME_URL`. Run them **one at a time**, because two at once starve the simulation worker and fail for no real reason.
 
 - After changing behaviour, compare 100-year runs on several seeds with the previous commit. Faults such as famine have taken 80 years to appear, and one seed proves nothing, since any change alters the course of history.

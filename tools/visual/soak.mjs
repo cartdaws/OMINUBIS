@@ -1,0 +1,8 @@
+// Long play at top speed: does it stay smooth, sane and within memory? Then an island world.
+import { chromium } from 'playwright-core'
+const b = await chromium.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', args: ['--use-angle=d3d11', '--ignore-gpu-blocklist', '--enable-gpu', '--enable-precise-memory-info', '--js-flags=--expose-gc'] })
+const p = await b.newPage({ viewport: { width: 1366, height: 768 } }); const errors = []; p.on('pageerror', (e) => errors.push(String(e))); p.on('console', (m) => m.type() === 'error' && errors.push(m.text().slice(0, 200)))
+await p.goto('http://127.0.0.1:4190/'); await p.waitForSelector('#loading', { state: 'hidden' }); await p.locator('#pin0').click({ force: true }); await p.waitForTimeout(2500); await p.keyboard.press('Escape'); await p.keyboard.press('5')
+await p.evaluate(() => { window.f = []; let l = performance.now(); const t = (x) => { window.f.push(x - l); l = x; requestAnimationFrame(t) }; requestAnimationFrame(t) })
+for (let i = 0; i < 6; i++) { await p.waitForTimeout(15000); const r = await p.evaluate(() => { gc(); const a = window.f.splice(0).sort((x, y) => x - y), w = window.scene.w, i = window.scene.render.info; return { day: w.day, people: w.people.length, p50: +a[a.length >> 1].toFixed(1), p99: +a[Math.floor(a.length * .99)].toFixed(1), worst: Math.round(a.at(-1)), heapMB: Math.round(performance.memory.usedJSHeapSize / 1048576), geometries: i.memory.geometries, textures: i.memory.textures } }); console.log(JSON.stringify(r)) }
+console.log(errors.length ? [...new Set(errors)].slice(0, 3) : 'no errors'); await b.close()

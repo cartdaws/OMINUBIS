@@ -1,0 +1,35 @@
+// Plays the way a person does, on the real graphics chip, and records every slow frame.
+import { chromium } from 'playwright-core'
+const browser = await chromium.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', args: ['--use-angle=d3d11', '--ignore-gpu-blocklist', '--enable-gpu', '--enable-precise-memory-info'] })
+const p = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+const errors = []
+p.on('pageerror', (e) => errors.push(String(e))); p.on('console', (m) => m.type() === 'error' && errors.push(m.text().slice(0, 200)))
+p.setDefaultTimeout(60000)
+const t0 = Date.now()
+await p.goto('http://127.0.0.1:4190/'); await p.waitForSelector('#loading', { state: 'hidden' })
+console.log('ready to play in', Date.now() - t0, 'ms')
+await p.evaluate(() => { window.f = []; let last = performance.now(); const tick = (t) => { window.f.push(t - last); last = t; requestAnimationFrame(tick) }; requestAnimationFrame(tick) })
+const click = (a) => p.locator(`[data-do="${a}"]`).filter({ visible: true }).first().click()
+const phase = async (name, run) => {
+  await p.evaluate(() => (window.f.length = 0)); await run()
+  const r = await p.evaluate(() => { const a = [...window.f].sort((x, y) => x - y), q = (k) => a[Math.min(a.length - 1, Math.floor(a.length * k))]; return { n: a.length, p50: q(.5), p95: q(.95), p99: q(.99), worst: a.at(-1), slow: a.filter((x) => x > 50).length, heap: performance.memory.usedJSHeapSize / 1048576 } })
+  console.log(name.padEnd(24), `median ${r.p50.toFixed(1)}  p95 ${r.p95.toFixed(1)}  p99 ${r.p99.toFixed(1)}  worst ${r.worst.toFixed(0)} ms  over50: ${r.slow}/${r.n}  heap ${r.heap.toFixed(0)}MB`)
+}
+const wait = (ms) => p.waitForTimeout(ms)
+const drag = async (dx, dy, n = 40) => { await p.mouse.move(760, 430); await p.mouse.down(); for (let i = 1; i <= n; i++) { await p.mouse.move(760 + dx * i / n, 430 + dy * i / n); await wait(16) } await p.mouse.up() }
+await phase('globe idle', () => wait(3000))
+await phase('globe drag', async () => { await drag(300, 60); await drag(-300, -40) })
+await phase('landing on a town', async () => { await p.locator('#pin0').click({ force: true }); await wait(3500) })
+await phase('town idle 1s', () => wait(3000))
+await phase('town pan', async () => { for (let i = 0; i < 3; i++) { await drag(320, 120); await drag(-320, -120) } })
+await phase('long pan across land', async () => { for (let i = 0; i < 6; i++) await drag(-420, 60, 25) })
+await phase('zoom out and in', async () => { await p.mouse.move(760, 430); for (let i = 0; i < 14; i++) { await p.mouse.wheel(0, 160); await wait(60) } for (let i = 0; i < 18; i++) { await p.mouse.wheel(0, -160); await wait(60) } })
+if (await p.evaluate(() => window.scene.inOrbit)) { console.log('ZOOM DID NOT LAND'); await p.keyboard.press('g') } else await click('reset'); await wait(1800)
+for (const [k, name] of [['2', '1m/s'], ['3', '1h/s'], ['4', '1d/s'], ['5', '1w/s']]) await phase('running at ' + name, async () => { await p.keyboard.press(k); await wait(5000) })
+await phase('1w/s while panning', async () => { for (let i = 0; i < 3; i++) { await drag(250, 60); await drag(-250, -60) } })
+await p.keyboard.press('1')
+await phase('open every panel', async () => { for (const a of ['world', 'people', 'powers', 'build', 'faith', 'history']) { await click(a); await wait(350) } await p.keyboard.press('Escape') })
+await phase('type and preview', async () => { await p.locator('#words').click(); await p.keyboard.type('make it rain for 30 days', { delay: 60 }); await p.keyboard.press('Enter'); await p.waitForSelector('#panel [data-do="enact"]'); await wait(300); await click('enact'); await wait(1200) })
+await phase('skip a year', async () => { await click('time'); await click('skip:120'); await p.waitForSelector('#panel', { state: 'hidden' }); await wait(500) })
+console.log(errors.length ? [...new Set(errors)].slice(0, 5) : 'no errors')
+await browser.close()
