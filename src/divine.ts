@@ -1197,16 +1197,20 @@ function witness(w: World, p: Person, op: Op, event: string): boolean {
   return accepts
 }
 
-/** Commit a previously validated operation on the exact tick used to preview it. */
-export function enact(w: World, plan: Plan): void {
+/**
+ * Commit a previously validated operation on the exact tick used to preview it. Experiments
+ * that replay an act under different luck pass strict = false, and the act is checked again.
+ */
+export function enact(w: World, plan: Plan, strict = true): void {
   const op = plan.op
   if (!op || plan.error) throw new Error(plan.error ?? 'Incomplete plan')
+  if (progression(w).level < policyOf(op).level) throw new Error('This power is not unlocked here.')
   if (
-    plan.day !== w.day ||
-    plan.rng !== w.rng ||
-    plan.nextId !== w.nextId ||
-    plan.revision !== revision(w) ||
-    progression(w).level < policyOf(op).level
+    strict &&
+    (plan.day !== w.day ||
+      plan.rng !== w.rng ||
+      plan.nextId !== w.nextId ||
+      plan.revision !== revision(w))
   )
     throw new Error('World changed since preview. Preview the command again.')
   if (op.kind === 'power') {

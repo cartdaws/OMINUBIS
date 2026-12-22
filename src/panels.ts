@@ -492,23 +492,10 @@ export function genetics(w: World, p?: Person) {
       .join('')
   )
 }
-export function worlds(saves: SaveInfo[], w: World) {
-  return (
-    title('Worlds & timelines', 'Globe') +
-    `<p>${e(w.config.name)} · ${date(w.day)} · ${w.people.length} people</p><div class="duo">${btn('new', 'New world', 'Plus', 'gold')}${btn('time', 'Time travel', 'History', 'chip')}</div>
- <h3>Save a branch</h3><div class="flex"><input id="savename" maxlength="50" placeholder="Timeline name" value="${e(w.config.name)}">${btn('save', 'Save', 'Save', 'chip')}</div><h3>Saved on this device</h3>` +
-    (saves
-      .map(
-        (s) =>
-          `<div class="flex"><button class="line" data-do="load:${s.id}">${icon('Globe')}<span>${e(s.label)}<small>${date(s.day)} · ${s.population} people</small></span>${icon('ChevronRight')}</button>${ib('compare:' + s.id, 'Compare with current world', 'History')}${ib('delete:' + s.id, 'Delete save', 'Trash2')}</div>`
-      )
-      .join('') || '<p>No saved worlds yet.</p>')
-  )
-}
 export function time(w: World, points: World[]) {
   return (
     title('Time travel', 'History') +
-    `<p>${date(w.day)} · 120 days in a year</p><div class="flex">${[1, 30, 120, 1200, 12000, 120000].map((d, i) => btn('skip:' + d, ['Day', 'Season', 'Year', '10 years', 'Century', 'Millennium'][i], 'SkipForward', 'chip')).join('')}</div><p>Long skips run in a background worker. Cancel to stay in the present.</p><h3>Rewind & branch</h3><p>Return to a recent checkpoint. Your current world is saved before the timelines split.</p>` +
+    `<p>${date(w.day)} · 120 days in a year</p><div class="flex">${[1, 30, 120, 1200, 12000, 120000].map((d, i) => btn('skip:' + d, ['Day', 'Season', 'Year', '10 years', 'Century', 'Millennium'][i], 'SkipForward', 'chip')).join('')}</div><p>Long skips run in a background worker. Cancel to stay in the present.</p><h3>Rewind</h3><p>Return to a recent moment. History replays from there, your acts included, until you do something different. Then a branch begins and both histories are kept.</p>` +
     points
       .map((c, i) =>
         btn('rewind:' + i, date(c.day) + ' · ' + c.people.length + ' people', 'Undo2', 'line')

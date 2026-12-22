@@ -27,10 +27,27 @@ import type { Icon } from './ui'
 import * as panels from './panels'
 import { faith as faithPage, faiths } from './divinityUI'
 import { powerList, type Page, type TownTab } from './civilizationUI'
-import { save, load, list, remove } from './storage'
+import {
+  save,
+  load,
+  list,
+  remove,
+  putTimeline,
+  timelines,
+  putFrame,
+  frameRecord,
+  dropFrames,
+  dropTimelines,
+  usage,
+} from './storage'
+import { Keeper, type Shelf } from './timelines'
+import { actEntry, appliedBy, framesOf, lineage, nearest, speciesEntry, type Timeline } from './journal'
+import { WORLD_SCHEMA } from './schema'
+import { worlds as worldsPage } from './eternityUI'
+import type { WorkerReply } from './worker'
 import { plan, forecast, enact, unknown, type Plan } from './divine'
+import { YEAR } from './model'
 import { domainOf, lookup } from './powers'
-import type { SkipProgress } from './worker'
 
 /** Bump this to show the note about new features once more. */
 const edition = '0.4.4'
@@ -45,8 +62,9 @@ let selection: Selection = {},
   collapsed = innerWidth < 1000
 let metric: 'population' | 'food' | 'faith' = 'population',
   query = ''
-let checkpoints: World[] = [],
+let checkpoints: { w: World; applied: number; id: string }[] = [],
   pending: Plan | undefined,
+  pendingAim: Selection = {},
   worker: Worker | undefined,
   prevEvent: object | undefined
 let hideLabels = false
@@ -56,6 +74,52 @@ let speciesDraft: Draft | undefined
 let familyId = 0,
   faithId = 0
 const sound = new Sound()
+
+// The journal. A new world is kept in memory until it is worth keeping: once you act in
+// it, branch it, or it has lived a year. Writes go one after another in the background.
+const held = new Map<string, World>()
+let writes: Promise<unknown> = Promise.resolve(),
+  warned = false
+const queue = (job: () => Promise<unknown>) =>
+  (writes = writes.then(job).catch(() => {
+    if (!warned) toast('Browser storage is unavailable. Timelines last only until you close this page.')
+    warned = true
+  }))
+const worthy = (t: Timeline) =>
+  t.entries.length > 0 || !!t.parent || t.origin !== 'genesis' || t.head.day >= YEAR
+const shelf: Shelf = {
+  put(t) {
+    if (!worthy(t)) return
+    for (const f of t.frames) {
+      const kept = held.get(f.key)
+      if (!kept) continue
+      held.delete(f.key)
+      queue(() => putFrame(f.key, kept, edition))
+    }
+    const copy = structuredClone(t)
+    queue(() => putTimeline(copy))
+  },
+  frame(key, world) {
+    const t = keeper.book.find((t) => key.startsWith(t.id + ':'))
+    if (t && worthy(t)) queue(() => putFrame(key, world, edition))
+    else held.set(key, world)
+  },
+  drop(keys) {
+    for (const k of keys) held.delete(k)
+    queue(() => dropFrames(keys))
+  },
+}
+const keeper = new Keeper(shelf, edition)
+timelines()
+  .then((stored) => {
+    const known = new Set(keeper.book.map((t) => t.id))
+    keeper.book.unshift(...stored.filter((t) => !known.has(t.id)))
+  })
+  .catch(() => {})
+/** One way to start a worker, so the offline edition can swap in its inline copy. */
+function spawn() {
+  return new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' })
+}
 const panel = $('#panel'),
   backdrop = $('#backdrop')
 $('#hud').innerHTML = hud()
@@ -97,7 +161,7 @@ function toast(message: string) {
   timer = window.setTimeout(() => (el.hidden = true), 3200)
 }
 function mark() {
-  checkpoints.unshift(copyWorld(w))
+  checkpoints.unshift({ w: copyWorld(w), applied: keeper.applied, id: keeper.current })
   checkpoints.length = Math.min(checkpoints.length, w.config.size > 64 || w.people.length > 500 ? 5 : 10)
 }
 function replace(next: World, reset = true) {
@@ -317,7 +381,14 @@ function show(name: string) {
       open('species', editor(w, speciesDraft), true)
       break
     case 'time':
-      open(name, panels.time(w, checkpoints), true)
+      open(
+        name,
+        panels.time(
+          w,
+          checkpoints.map((c) => c.w)
+        ),
+        true
+      )
       break
     case 'new':
       open(name, panels.genesis({ ...defaults, ...panels.fresh() }), true)
@@ -394,7 +465,8 @@ async function catalog() {
     toast('This page is not allowed to store saves.')
     return []
   })
-  if (page === 'worlds') open('worlds', panels.worlds(saves, w), true)
+  const room = await usage().catch(() => undefined)
+  if (page === 'worlds') open('worlds', worldsPage(keeper, w, saves, room), true)
 }
 /** What a command acts on when it names nothing itself. */
 function target(): Selection {
@@ -428,7 +500,8 @@ function preview(s: string) {
     return
   }
   input.value = s
-  const p = plan(w, s, target())
+  pendingAim = target()
+  const p = plan(w, s, pendingAim)
   pending = p
   const loose = p.heard && p.heard.toLowerCase() !== s.trim().toLowerCase()
   let content =
@@ -474,13 +547,40 @@ function skip(days: number) {
       `<p id="progress">Simulating ${num(days)} days…</p>${btn('close', 'Cancel', 'X', 'chip')}`,
     true
   )
-  worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' })
-  worker.onmessage = ({ data }: MessageEvent<SkipProgress>) => {
+  worker = spawn()
+  const id = keeper.current
+  worker.onmessage = ({ data }: MessageEvent<WorkerReply>) => {
+    if (data.type === 'frame') {
+      const key = `${id}:${data.frame.day}:${data.frame.applied}`
+      keeper.adopt({ ...data.frame, key, version: edition })
+      shelf.frame(key, data.w)
+      return
+    }
+    if (data.type === 'error') {
+      close()
+      toast(data.message)
+      return
+    }
+    if (data.type) return
     if (data.w) {
       mark()
       speed = 0
+      const before = keeper.applied
+      keeper.arrive(id, data.applied ?? before, data.w)
       replace(data.w, false)
-      toast('Advanced ' + num(days) + ' days')
+      if (data.diverged) {
+        const branch = keeper.branch(w, undefined, 'divergence')
+        toast(
+          `A recorded act no longer fit (${data.diverged.reason}). ${branch.label} began in ${date(w.day)}.`
+        )
+      } else
+        toast(
+          'Advanced ' +
+            num(days) +
+            ' days' +
+            (keeper.applied > before ? ` · ${keeper.applied - before} recorded acts happened again` : '')
+        )
+      keeper.snap(w)
       return
     }
     $('#progress').textContent = num(data.done) + ' / ' + num(days) + ' days'
@@ -489,7 +589,65 @@ function skip(days: number) {
     close()
     toast('Time travel failed. Your world is unchanged.')
   }
-  worker.postMessage({ w, days })
+  const last = framesOf(keeper.book, id).at(-1)?.day ?? w.day
+  worker.postMessage({
+    type: 'skip',
+    w,
+    days,
+    entries: keeper.entries,
+    applied: keeper.applied,
+    interval: frameIntervalOf(w),
+    lastFrame: last,
+  })
+}
+const frameIntervalOf = (w: World) =>
+  (w.config.planet && w.config.size > 128 ? 5 : w.config.planet ? 2 : 1) * YEAR
+/** Replay a timeline to a day in a worker, starting from its nearest saved moment. */
+async function travelTo(id: string, day: number) {
+  const t = keeper.book.find((t) => t.id === id)
+  if (!t) return
+  day = Math.max(0, Math.min(Math.round(day), t.head.day))
+  const entries = lineage(keeper.book, id)
+  const applied = appliedBy(entries, day)
+  const frames = framesOf(keeper.book, id)
+  const f = nearest(frames, day, applied)
+  if (!f) throw new Error('No saved moment of this timeline comes before that day.')
+  const kept = held.get(f.key)
+  const record = kept ? { schema: WORLD_SCHEMA, data: kept } : await frameRecord(f.key)
+  open(
+    'skip',
+    title('Travelling through time', 'History') +
+      `<p id="progress">Replaying ${num(day - f.day)} days of ${e(t.label)} to ${date(day)}…</p>${btn('close', 'Cancel', 'X', 'chip')}`,
+    true
+  )
+  worker = spawn()
+  worker.onmessage = ({ data }: MessageEvent<WorkerReply>) => {
+    if (data.type === 'arrived') {
+      speed = 0
+      keeper.arrive(id, data.applied, data.w)
+      replace(data.w)
+      toast(
+        keeper.past(w)
+          ? `${date(w.day)} of ${t.label}. History replays until you act.`
+          : `${date(w.day)} · the latest moment of ${t.label}`
+      )
+    } else if (data.type === 'error') {
+      close()
+      toast(data.message)
+    }
+  }
+  worker.onerror = () => {
+    close()
+    toast('Time travel failed. Your world is unchanged.')
+  }
+  worker.postMessage({
+    type: 'travel',
+    record,
+    frame: f,
+    entries,
+    until: { day, applied },
+    checks: frames,
+  })
 }
 async function act(action: string) {
   const [a, id] = action.split(':')
@@ -545,6 +703,7 @@ async function act(action: string) {
       const { kind, count, point } = speciesDraft
       const first = w.people.length
       mark()
+      keeper.record(w, speciesEntry(w, kind, count, point))
       createSpecies(w, kind, count, point)
       close()
       await act('person:' + w.people[first].id)
@@ -683,7 +842,9 @@ async function act(action: string) {
         mark()
         const done = pending
         const towns = w.villages.length
+        const branched = keeper.record(w, actEntry(w, done, done.heard ?? input.value, pendingAim))
         enact(w, done)
+        if (branched) setTimeout(() => toast('History parted here. ' + branched.label + ' began.'), 3300)
         input.value = ''
         offers()
         toast(done.title)
@@ -704,11 +865,64 @@ async function act(action: string) {
       skip(+id)
       break
     case 'rewind': {
-      const target = checkpoints[+id]
-      await save(w, w.config.name + ' · Before rewind')
+      const point = checkpoints[+id]
+      if (!keeper.book.some((t) => t.id === point.id)) break
       speed = 0
-      replace(copyWorld(target))
-      toast('History restored. Original timeline saved.')
+      const back = copyWorld(point.w)
+      keeper.arrive(point.id, point.applied, back)
+      replace(back)
+      toast(`Back in ${date(w.day)}. History replays until you do something different.`)
+      break
+    }
+    case 'goto': {
+      const t = keeper.book.find((t) => t.id === id)
+      if (t) await travelTo(id, t.head.day)
+      break
+    }
+    case 'date': {
+      const y = +$<HTMLInputElement>('#year-' + id).value
+      if (y >= 1) await travelTo(id, (y - 1) * YEAR)
+      break
+    }
+    case 'fork': {
+      const t = keeper.branch(w)
+      toast(t.label + ' began. Recorded acts of the old timeline will not happen here.')
+      await catalog()
+      break
+    }
+    case 'drop': {
+      const t = keeper.book.find((t) => t.id === id)
+      if (!t) break
+      const n = keeper.book.filter((x) => x.parent === id).length
+      open(
+        'delete',
+        title('Delete this timeline?', 'Trash2') +
+          `<p>${e(t.label)}${n ? ' and every branch of it' : ''} will be removed from this device.</p><div class="actions">` +
+          btn('worlds', 'Keep', undefined, 'chip') +
+          btn('erase:' + id, 'Delete', 'Trash2', 'gold') +
+          '</div>',
+        true
+      )
+      break
+    }
+    case 'erase': {
+      const gone = keeper.remove(id)
+      queue(() => dropTimelines(gone.map((t) => t.id)))
+      await catalog()
+      break
+    }
+    case 'prune': {
+      const before = keeper.book.reduce((n, t) => n + t.frames.length, 0)
+      const now = keeper.current
+      for (const t of keeper.book) {
+        keeper.current = t.id
+        keeper.prune(t.head.day)
+        shelf.put(t)
+      }
+      keeper.current = now
+      const after = keeper.book.reduce((n, t) => n + t.frames.length, 0)
+      toast(`Kept ${after} of ${before} saved moments. Replays from thinned years take a little longer.`)
+      await catalog()
       break
     }
     case 'worlds':
@@ -757,8 +971,8 @@ async function act(action: string) {
     }
     case 'load': {
       const next = await load(id)
-      await save(w, w.config.name + ' · Before load', 'previous')
       speed = 0
+      keeper.begin(next, (await list()).find((s) => s.id === id)?.label ?? next.config.name, 'save')
       replace(next)
       toast('World restored · Paused')
       break
@@ -855,7 +1069,9 @@ panel.onsubmit = async (ev) => {
   }
   input.value = ''
   speed = 1
-  replace(createWorld(config))
+  const made = createWorld(config)
+  keeper.begin(made, config.name)
+  replace(made)
 }
 window.addEventListener('keydown', (ev) => {
   if (ev.key === 'Escape') {
@@ -890,6 +1106,7 @@ window.addEventListener('keydown', (ev) => {
   if (ev.key === 'q' || ev.key === 'e') scene.orbit(ev.key === 'q' ? -0.5 : 0.5)
 })
 $('#scene').addEventListener('pointerdown', () => (following = false))
+keeper.begin(w, w.config.name)
 replace(w)
 let last = performance.now(),
   lastUi = 0,
@@ -905,7 +1122,16 @@ function frame(now: number) {
     w.clock = clock - ticks * DAY
     if (ticks) {
       const prev = Math.floor(w.day / 30)
-      advance(w, ticks)
+      for (let i = 0; i < ticks; i++) {
+        advance(w, 1)
+        const { done, diverged } = keeper.day(w)
+        if (done.length)
+          toast(
+            done.length > 1 ? done.length + ' recorded acts happened again' : 'Again: ' + done[0].title
+          )
+        if (diverged)
+          toast(`“${diverged.entry.title}” no longer fit. ${diverged.branch.label} began here.`)
+      }
       if (Math.floor(w.day / 30) > prev) mark()
       if (now - lastUi > 160 || speed < DAY) {
         refresh()

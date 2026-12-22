@@ -30,6 +30,7 @@ import { housing as beds } from './eras'
 import { drawn, obey, will } from './presence'
 import { keeps, toolRate, water, workday } from './society'
 import { airAt } from './decree'
+import { mourn } from './annals'
 import { adaptations } from './species'
 import {
   affinity,
@@ -1029,6 +1030,7 @@ export function death(w: World, p: Person, cause: string, ids: Map<number, Perso
     p.coins = 0
   }
   w.deaths++
+  mourn(w, cause)
   w.dead[p.id] = { name: p.name, parents: p.parents, day: w.day }
   if (w.afterlife) w.souls.push(p)
   log(w, 'death', p.name + ' died of ' + cause + ' at ' + Math.floor(p.age / YEAR) + '.', p, p.id)

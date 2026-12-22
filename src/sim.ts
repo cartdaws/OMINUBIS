@@ -13,6 +13,7 @@ import { found, civDay } from './civ'
 import { airAt, decreesDay, heatAt, rainAt } from './decree'
 import { doctrineDay } from './doctrine'
 import { presenceDay } from './presence'
+import { annal } from './annals'
 
 /** The state contains the entire random stream and no callbacks, shared config or derived caches. */
 export function createWorld(config: Config): World {
@@ -344,5 +345,6 @@ export function advance(w: World, days: number) {
     }
     decreesDay(w)
     if (w.day % 5 === 0) record(w)
+    if (w.day % YEAR === 0) annal(w)
   }
 }

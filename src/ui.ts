@@ -58,10 +58,22 @@ import {
   Ellipsis,
   CircleArrowRight,
   RotateCcw,
+  GitBranch,
+  Scissors,
+  Microscope,
+  Footprints,
+  ScanEye,
+  Ghost,
   type IconNode,
 } from 'lucide'
 import type { World, EventKind } from './model'
 export const icons = {
+  GitBranch,
+  Scissors,
+  Microscope,
+  Footprints,
+  ScanEye,
+  Ghost,
   ArrowUp,
   ChevronDown,
   ChevronRight,

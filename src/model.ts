@@ -11,6 +11,8 @@ import type { Route } from './territory'
 import type { Timer, Zone } from './decree'
 import type { Doctrine } from './doctrine'
 import type { Avatar, Incarnation, Presence } from './presence'
+import type { Annal, Tally } from './annals'
+import { note } from './annals'
 // Serializable deterministic state. One tile is one render unit, +z points south.
 // Day 0 = spring 1, year 1. One compressed year = 120 days.
 export type Point = { x: number; z: number }
@@ -94,6 +96,8 @@ export type Person = Point & {
   pregnant?: number
   coParent?: { id: number; genes: Genes }
   lastBirth?: number
+  /** For a soul: the day it left its body. */
+  died?: number
 }
 // age in days. health hunger energy 0..100 (high hunger = bad), faith -100..100. x,z floating.
 export type Building = Point & {
@@ -157,6 +161,9 @@ export type World = {
   routes?: Route[]
   species?: Species[]
   tracked?: number[]
+  /** Yearly records that are never trimmed, and this year's running counts. See annals.ts. */
+  annals?: Annal[]
+  tally?: Tally
   config: Config
   day: number
   /** Seconds since midnight. The simulation steps whole days at midnight; the hours between are lived on screen. */
@@ -206,6 +213,7 @@ export function tile(w: World, p: Point) {
 export const dist = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z)
 export function log(w: World, kind: EventKind, text: string, p?: Point, person?: number) {
   w.events.unshift({ day: w.day, text, kind, point: p && { x: p.x, z: p.z }, person })
+  note(w, kind)
   if (w.events.length > 300) w.events.pop()
 }
 export const defaults: Config = {

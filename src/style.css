@@ -1640,3 +1640,66 @@ body:has(#news:not([hidden])) #orbitGuide {
     animation: none;
   }
 }
+
+/* Timelines */
+.tree {
+  display: grid;
+  gap: 6px;
+  margin: 6px 0 10px;
+}
+.timeline {
+  margin-left: calc(var(--depth) * 14px);
+  padding: 9px 10px;
+  border: 1px solid var(--faint);
+  border-left: 2px solid var(--rule);
+  border-radius: 10px;
+  background: var(--well);
+}
+.timeline.current {
+  border-color: var(--rule);
+  border-left-color: var(--star);
+  background: var(--tint);
+  box-shadow: var(--glow);
+}
+.tl-head {
+  display: flex;
+  gap: 9px;
+  align-items: flex-start;
+}
+.tl-head span {
+  display: grid;
+  gap: 2px;
+}
+.tl-head small {
+  color: var(--light3);
+}
+.tl-tools {
+  margin-top: 7px;
+  align-items: center;
+}
+.tl-year {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  color: var(--light2);
+  font-size: 12px;
+}
+.tl-year input {
+  width: 72px;
+}
+.notice {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  margin: 8px 0;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: var(--tint);
+}
+.notice p {
+  margin: 0;
+}
+.hint {
+  color: var(--light3);
+  font-size: 12.5px;
+}
